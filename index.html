@@ -536,7 +536,7 @@ function lobbyView(){
  app.innerHTML=`<div class="start"><div class="box"><h2>Room ${esc(room)}</h2><p>2 to 4 climbers. Send friends the link or the code. Everyone takes a seat on their own phone, and anyone seated can start.</p><div class="row"><input readonly id="link" aria-label="Room link" value="${esc(roomLink())}"><button data-act="copy">Copy link</button></div>
  <div style="display:grid;gap:8px">${G.players.map((p,j)=>`<div class="lseat"><span class="dot" style="background:${PC[j]}"></span>${esc(p.name)}${p.id===myId?' (you)':''}</div>`).join('')||'<p class="note">No one is seated yet.</p>'}</div>
  ${seated?`<button class="alt" data-act="leave">Leave seat</button>`:full?'<p class="note">The table is full.</p>':`<div class="row"><input id="nick" placeholder="Your climber name" maxlength="20" aria-label="Your climber name" value="${esc(nick)}"><button data-act="join">Take a seat</button></div>`}
- ${optsView(G.opts,G.players.some(p=>p.id===myId))}
+ <p class="note">Rules: 10-hold route, one action per turn (set, climb one hold, swap cards, or reset), dice and falls, no pump. First to the top wins, or the highest climber when the deck runs out a second time.</p>
  <button class="go" data-act="begin" ${seated&&G.players.length>=2?'':'disabled'}>Start the climb</button></div></div>`;
  ovl.innerHTML='';
 }
@@ -577,7 +577,7 @@ document.addEventListener('click',e=>{
  if(a==='join'){const n=(nick||'').trim().slice(0,20)||'Climber';try{localStorage.setItem('sendit-nick',n)}catch(e){}
   return tx(S=>{if(S.status!=='lobby'||S.players.some(p=>p.id===myId)||S.players.length>=4)return false;S.players.push({id:myId,name:n})})}
  if(a==='leave'){return tx(S=>{if(S.status!=='lobby')return false;S.players=S.players.filter(p=>p.id!==myId)})}
- if(a==='begin'){const S=clone(G);startGame(S);return commit(S)}
+ if(a==='begin'){const S=clone(G);S.opts=Object.assign({},BASICS);startGame(S);return commit(S)}
  if(a==='rematch'){const S=clone(G);startGame(S);seen='';return commit(S)}
  if(a==='toLobby'){if(mode==='local'){mode=null;G=null;return render()}const S={status:'lobby',opts:G.opts,players:G.players.map(p=>({id:p.id,name:p.name}))};return commit(S)}
  if(a==='toLobbyAsk'){if(b.dataset.sure){const S={status:'lobby',opts:G.opts,players:G.players.map(p=>({id:p.id,name:p.name}))};return commit(S)}b.dataset.sure='1';b.textContent='Tap again to end this game';return}
