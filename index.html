@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send It: Top Rope</title>
+<meta name="description" content="An online card game about rock climbing for 2 to 4 players, laid out like a tabletop with opponents seated around a central climbing tower. Everyone climbs one shared route drawn as a tower with color-coded hold shapes, setting holds face down and grabbing them with move cards while managing pump. Cards show whether each move fits the next hold. Friends join from their own phones and play together online.">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="./firebase-config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#E7E3DA,#15171A);--panel:light-dark(#F4F1EA,#1E2124);--ink:light-dark(#1E2124,#F4F1EA);--mute:light-dark(#5A574F,#A8A49B);--line:light-dark(#CFCAC0,#34383C);--slate:#1E2124;--chalk:#F4F1EA;--acc:#FF5A36}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.05;margin:0}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:10px 14px;background:var(--slate);color:var(--chalk);font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+button.alt{background:transparent;color:var(--ink);border:2px solid var(--line)}
+button.go{background:var(--acc);color:#1E2124}
+input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:2px solid var(--line);background:var(--panel);color:var(--ink);min-height:44px;width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:var(--slate);color:var(--chalk);flex-wrap:wrap}
+.top h1{font-size:24px}.top small{color:#A8A49B;font-size:13px;margin-left:8px;font-family:Inter}
+.top button{background:#34383C;min-height:40px;padding:8px 12px}
+.wrap{max-width:1240px;margin:0 auto;padding:16px}
+.start{display:grid;gap:16px;max-width:560px;margin:24px auto}
+.start p{margin:0;color:var(--mute)}
+.box{background:var(--panel);border-radius:16px;padding:18px;display:grid;gap:12px}
+.box h2{font-size:22px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.seat{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:var(--bg)}
+.dot{width:14px;height:14px;border-radius:50%;flex:none;border:2px solid var(--slate)}
+.note{font-size:13px;color:var(--mute)}
+</style>
+<style>
+.players{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.pl{background:var(--panel);border-radius:12px;padding:10px 12px;display:grid;gap:6px;border:2px solid transparent}
+.pl.on{border-color:var(--acc)}
+.pl b{display:flex;align-items:center;gap:8px;font-size:15px}
+.pl .meta{font-size:12px;color:var(--mute);display:flex;gap:10px;flex-wrap:wrap}
+.pump{display:grid;grid-template-columns:repeat(10,1fr);gap:2px}
+.pump i{height:7px;border-radius:2px;background:var(--line)}
+.pump i.f{background:#E9A23B}.pump i.h{background:#E11D48}
+.table{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
+
+.wall{background-color:#23272B;background-image:radial-gradient(#3A3F45 1.4px,transparent 1.6px);background-size:22px 22px;border-radius:16px;padding:14px 12px;display:grid;gap:5px;color:var(--chalk)}
+.wall h3{font-size:15px;color:var(--chalk);margin:0}
+.wall .sub{font-size:12px;color:#A8A49B;margin:0 0 6px}
+.slot{display:grid;grid-template-columns:22px minmax(0,150px) minmax(0,1fr);align-items:center;gap:8px;min-height:38px}
+.slot .n{font:700 12px Inter;color:#A8A49B;text-align:right}
+.hold{height:34px;border-radius:9px;display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:6px;padding:0 8px 0 4px;background:#F4F1EA;color:#1E2124}
+.hold .ht{font:700 12px 'Space Grotesk',Inter,sans-serif;letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hold .hd{display:grid;justify-items:center;gap:2px;font:700 15px/1 'Space Grotesk',Inter,sans-serif}
+.hold.down{background:#3A3E43;color:#E7E3DA;grid-template-columns:38px minmax(0,1fr)}
+.hold.down .q{font:700 20px 'Space Grotesk',Inter,sans-serif;text-align:center}
+.hold.down .ht{font:500 11px Inter;letter-spacing:0;color:#C9C5BC}
+.hold.none{border:2px dashed #4A4F55;background:transparent;display:flex;justify-content:center;font:500 11px Inter;color:#7D7A73}
+.hold.next{outline:3px solid var(--acc);outline-offset:2px}
+.hold.pick{outline:3px dashed #FFD23F;outline-offset:2px;cursor:pointer}
+.slot.fin .n{color:#FFD23F}
+.fintag{font:700 10px Inter;letter-spacing:.06em;color:#1E2124;background:#FFD23F;border-radius:5px;padding:2px 6px}
+.nexttag{font:700 10px Inter;color:var(--acc)}
+.pawns{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.pawn{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 11px Inter;color:#fff;border:2px solid var(--chalk)}
+.pawn.cur{box-shadow:0 0 0 3px var(--acc)}
+.hp{font:700 10px Inter;padding:2px 5px;border-radius:5px;border:1.5px dashed}
+.pips{display:flex;gap:2px}.pips i{width:5px;height:5px;border-radius:50%;border:1px solid #1E2124;box-sizing:border-box}.pips i.on{background:#1E2124}
+.ground{border-top:2px solid #3A3E43;margin-top:4px;padding-top:6px}
+</style>
+<style>
+.side{display:grid;gap:14px}
+.turn{background:var(--panel);border-radius:16px;padding:16px;display:grid;gap:12px}
+.turn h2{font-size:20px}
+.turn p{margin:0}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.die{display:inline-flex;align-items:center;gap:8px;background:var(--slate);color:var(--chalk);border-radius:10px;padding:6px 10px;font-weight:600;font-size:14px}
+.die b{width:28px;height:28px;border-radius:7px;background:var(--chalk);color:var(--slate);display:flex;align-items:center;justify-content:center;font:700 16px 'Space Grotesk',Inter,sans-serif}
+.die.bad b{background:#E11D48;color:#fff}.die.good b{background:#65A30D;color:#fff}
+.hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:12px}
+.card{padding:0;border-radius:12px;overflow:hidden;background:#F4F1EA;color:#1E2124;border:2px solid #1E2124;text-align:left;display:flex;flex-direction:column;min-height:214px;font-weight:400;position:relative}
+.card.sel{outline:4px solid var(--acc);outline-offset:2px;transform:translateY(-3px)}
+.card.rep{outline:4px solid #65A30D;outline-offset:2px}.card.dis{outline:4px solid #E11D48;outline-offset:2px}
+.cs{display:grid;transition:opacity .15s}
+.cl{display:flex;justify-content:space-between;gap:6px;padding:5px 8px;color:#fff;font:700 11px 'Space Grotesk',Inter,sans-serif;letter-spacing:.04em}
+.cl span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb{display:flex;align-items:center;justify-content:space-between;padding:6px 10px}
+.cd{display:grid;justify-items:center;gap:3px}.cd b{width:30px;height:30px;border-radius:50%;border:2.5px solid #1E2124;display:flex;align-items:center;justify-content:center;font:700 16px 'Space Grotesk',Inter,sans-serif;background:#fff}
+.cc{background:#1E2124;color:#F4F1EA;flex:1;padding:7px 9px 9px;display:grid;gap:5px;align-content:start;transition:opacity .15s}
+.cl2{font:700 10px Inter;letter-spacing:.08em;color:#A8A49B}
+.ct{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.ct .mn{font:700 15px/1.1 'Space Grotesk',Inter,sans-serif}
+.pw{flex:none;width:30px;height:30px;border-radius:50%;background:#F4F1EA;color:#1E2124;display:flex;align-items:center;justify-content:center;font:700 14px 'Space Grotesk',Inter,sans-serif}
+.pw.sp{width:auto;border-radius:8px;padding:0 6px;font:700 10px Inter}
+.chips{display:flex;flex-wrap:wrap;gap:3px}.chips span{font:600 10px Inter;padding:2px 6px;border-radius:999px;color:#fff}
+.ef{font-size:11px;line-height:1.3;color:#C9C5BC}
+.card.ph-set .cc,.card.ph-climb .cs{opacity:.5}
+.card.no{opacity:.55}
+.fit{font:700 11px Inter;padding:5px 8px;text-align:center}
+.fit.ok{background:#65A30D;color:#fff}.fit.gamble{background:#F5B83D;color:#1E2124}.fit.bad{background:#4A4F55;color:#E7E3DA}.fit.set{background:var(--acc);color:#1E2124}
+.steps{display:flex;gap:6px;flex-wrap:wrap}.steps span{font:600 12px Inter;padding:4px 10px;border-radius:999px;background:var(--bg);color:var(--mute)}.steps span.on{background:var(--slate);color:var(--chalk)}
+.help{background:var(--panel);border-radius:16px;padding:12px 16px;font-size:14px}.help summary{cursor:pointer;font-weight:600;min-height:28px}.help ol{margin:8px 0 0;padding-left:20px;display:grid;gap:6px}
+.log{background:var(--panel);border-radius:16px;padding:14px 16px;font-size:13px;color:var(--mute);max-height:220px;overflow:auto}
+.log div{padding:3px 0;border-bottom:1px solid var(--line)}
+.ov{position:fixed;inset:0;background:rgba(21,23,26,.82);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.ov .box{max-width:420px;width:100%;text-align:center}
+.flash{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--slate);color:var(--chalk);padding:10px 16px;border-radius:10px;z-index:6;font-size:14px}
+</style>
+
+<style>
+.felt{background:radial-gradient(ellipse at center,#2C6A55 0%,#1F4D3F 70%,#173B30 100%);border-radius:28px;padding:18px;display:grid;gap:16px;box-shadow:inset 0 0 0 8px #5B3A22,inset 0 0 0 11px #3E2715;margin-bottom:16px}
+.seats-top{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+.mid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px) minmax(0,1fr);gap:16px;align-items:center}
+.side-seat{display:flex;justify-content:center}
+.seat{background:#F4F1EA;color:#1E2124;border-radius:14px;padding:10px 12px;display:grid;gap:6px;min-width:170px;max-width:240px;border:3px solid transparent;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.seat.on{border-color:var(--acc)}
+.seat b{display:flex;align-items:center;gap:8px;font:700 15px 'Space Grotesk',Inter,sans-serif}
+.seat .meta{font-size:12px;color:#5A574F;display:flex;gap:8px;flex-wrap:wrap}
+.seat .doing{font:600 12px Inter;color:#B4361A}
+.backs{display:flex;padding-left:8px;min-height:30px}
+.backs i{width:20px;height:28px;border-radius:4px;background:#1E2124;border:2px solid #F4F1EA;margin-left:-8px;box-shadow:0 1px 3px rgba(0,0,0,.3);background-image:linear-gradient(135deg,transparent 40%,#FF5A36 40%,#FF5A36 55%,transparent 55%)}
+.me-seat{display:flex;justify-content:center}
+.me-seat .seat{max-width:none;min-width:260px;grid-template-columns:auto 1fr;align-items:center;column-gap:14px}
+.tower{max-width:400px;margin:0 auto;width:100%;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.tower .base{height:10px;border-radius:0 0 10px 10px;background:#3E2715;margin:6px -12px -14px}
+.hold.fresh{box-shadow:0 0 0 3px #FFD23F}
+.freshtag{font:700 10px Inter;color:#FFD23F}
+.below{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.log summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:28px}
+@media(max-width:860px){.mid{grid-template-columns:minmax(0,1fr)}.side-seat.r{order:-1}.side-seat.l{order:-2}.seat{min-width:0;max-width:none;width:100%}.side-seat,.seats-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.felt{padding:12px;border-radius:20px}}
+</style>
+<div class="top"><h1>Send It <small>Top Rope</small></h1><div class="row" id="topacts"></div></div>
+<div class="wrap" id="app"><div class="start"><div class="box"><h2>Loading the wall…</h2></div></div></div>
+<div id="ovl"></div>
+
+<script>
+{
+const COL={Jug:'#2E7D4F',Crimp:'#C2410C',Sloper:'#1D4ED8',Pinch:'#7C3AED',Pocket:'#A16207',Sidepull:'#0F766E',Undercling:'#BE185D'};
+const PC=['#0284C7','#EA580C','#4D7C0F','#DB2777'];
+const M={
+ 'Crimp Grip':{w:['Crimp','Pocket']},'Open Hand':{w:['Sloper','Jug']},'Pinch Squeeze':{w:['Pinch','Sidepull']},
+ 'Drop Knee':{w:['Sidepull','Crimp'],pump:-1},'Gaston':{w:['Sidepull','Pinch']},'Lock Off':{w:['Crimp','Undercling']},
+ 'Heel Hook':{w:['Sloper','Undercling'],pump:-1},'Toe Hook':{w:['Undercling','Pinch'],pump:-1},'Flag':{w:['Pocket','Sloper']},
+ 'Mono':{w:['Pocket']},'Deadpoint':{w:'any',dp:1},'Campus':{w:['Crimp','Pinch','Pocket'],pump:1},
+ 'Dyno':{k:'dyno'},'Shake Out':{k:'free',rest:3},'Chalk Up':{k:'free',rest:1,draw:1}
+};
+const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2],['Jug',1,'Flag',2],['Jug',1,'Chalk Up',0],['Jug',1,'Shake Out',0],
+['Crimp',1,'Crimp Grip',2],['Crimp',2,'Pinch Squeeze',2],['Crimp',2,'Heel Hook',3],['Crimp',3,'Gaston',3],['Crimp',3,'Open Hand',3],['Crimp',4,'Mono',4],['Crimp',4,'Dyno',0],
+['Sloper',2,'Crimp Grip',2],['Sloper',2,'Drop Knee',3],['Sloper',3,'Lock Off',3],['Sloper',3,'Pinch Squeeze',3],['Sloper',4,'Campus',4],['Sloper',4,'Lock Off',4],
+['Pinch',1,'Deadpoint',2],['Pinch',2,'Flag',2],['Pinch',2,'Drop Knee',3],['Pinch',3,'Heel Hook',3],['Pinch',3,'Crimp Grip',3],['Pinch',4,'Open Hand',4],
+['Pocket',2,'Open Hand',2],['Pocket',3,'Lock Off',3],['Pocket',3,'Flag',3],['Pocket',4,'Heel Hook',4],['Pocket',4,'Gaston',4],
+['Sidepull',1,'Deadpoint',2],['Sidepull',2,'Toe Hook',2],['Sidepull',2,'Crimp Grip',3],['Sidepull',3,'Pinch Squeeze',3],['Sidepull',3,'Shake Out',0],
+['Undercling',1,'Chalk Up',0],['Undercling',2,'Drop Knee',3],['Undercling',3,'Campus',4],['Undercling',3,'Mono',4],['Undercling',4,'Dyno',0]];
+const CARDS=RAW.map(([t,d,m,p],i)=>({n:i+1,t,d,m,p}));
+const card=id=>CARDS[id%40];
+const MAXH=7,DECK=80;
+const DEF={top:15,off:false,cheap:false,endless:false,cycle:false,crux:false,one:false,basic:false};
+const BIG3={top:12,off:false,cheap:false,endless:true,cycle:true,crux:true,one:true};
+const BASICS={top:12,off:false,cheap:false,endless:true,cycle:true,crux:true,one:true,basic:true};
+const one=S=>!!(S&&S.opts&&S.opts.one);
+const basic=S=>!!(S&&S.opts&&S.opts.basic);
+const firstPhase=S=>one(S)?'act':S.route.length<tp(S)?'set':'climb';
+const mustSet=S=>one(S)&&!S.route[S.players[S.turn].pos]&&S.route.length<tp(S);
+const inAct=S=>S.phase==='climb'||S.phase==='act';
+const cruxHit=(S,i,id)=>id!=null&&!!(S.opts&&S.opts.crux)&&card(id).d===4&&[S.route[i-1],S.route[i+1]].some(h=>h&&card(h.c).d===4);
+const cruxBad=(S,i,id)=>cruxHit(S,i,id)&&(i<S.route.length||S.players[S.turn].hand.some(x=>!cruxHit(S,i,x)));
+const tp=S=>(S&&S.opts&&S.opts.top)||15;
+
+let rest=null,G=null,mode=null,db=null,roomRef=null,room='',myId=null,usr=null,sel=null,rm=null,seen='',online='wait',flashT=null,unsub=null;
+const app=document.getElementById('app'),ovl=document.getElementById('ovl'),topacts=document.getElementById('topacts');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const roll=()=>1+Math.floor(Math.random()*6);
+const nm=(S,i)=>S.players[i]?.name||('Player '+(i+1));
+const initials=s=>String(s||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase();
+function flash(t){clearTimeout(flashT);let f=document.querySelector('.flash');if(!f){f=document.createElement('div');f.className='flash';document.body.append(f)}f.textContent=t;flashT=setTimeout(()=>f.remove(),3200)}
+function lg(S,t){S.log=[t,...(S.log||[])].slice(0,40)}
+
+/* ---------- rules engine ---------- */
+function draw(S,P,n){
+ for(let k=0;k<n;k++){
+  if(!S.deck.length){
+   if(!S.discard.length)return;
+   if(S.reshuffles>=1&&!(S.opts&&S.opts.endless)){deckOut(S);return}
+   S.deck=shuffle(S.discard);S.discard=[];S.reshuffles++;lg(S,S.opts&&S.opts.endless?'The deck was reshuffled.':'The deck ran out and was reshuffled. Next time it runs out, the highest climber wins.');
+  }
+  P.hand.push(S.deck.pop());
+ }
+}
+function deckOut(S){
+ const order=S.players.map((p,i)=>i).sort((a,b)=>S.players[b].pos-S.players[a].pos||S.players[a].pump-S.players[b].pump);
+ S.status='over';S.winner=order[0];S.why='The deck ran out twice, so the highest climber wins.';lg(S,nm(S,order[0])+' wins on height.');
+}
+function startGame(S){
+ S.opts=Object.assign({},DEF,S.opts||{});
+ S.deck=shuffle([...Array(DECK).keys()]);S.discard=[];S.route=[];S.reshuffles=0;S.log=[];S.roll=null;S.winner=null;S.why='';
+ S.players=S.players.map(p=>({id:p.id,name:p.name,hand:[],pos:0,pump:0,high:0,skip:false}));
+ for(let i=0;i<3;i++)S.route.push({c:S.deck.pop(),up:true,by:-1});S.lastSet=-1;
+ S.players.forEach(p=>draw(S,p,6));
+ S.turn=Math.floor(Math.random()*S.players.length);S.turnNo=1;S.status='playing';
+ S.climbed=false;S.resetUsed=false;S.skipTurn=false;S.committed=false;S.phase=firstPhase(S);
+ lg(S,'Game on. '+nm(S,S.turn)+' goes first.');
+}
+function nextTurn(S){
+ if(S.status!=='playing')return;
+ S.turn=(S.turn+1)%S.players.length;S.turnNo++;S.climbed=false;S.resetUsed=false;
+ S.skipTurn=!!S.players[S.turn].skip;S.committed=false;
+ S.phase=firstPhase(S);
+}
+function endClimb(S){
+ const P=S.players[S.turn];
+ if(S.skipTurn)P.skip=false;
+ draw(S,P,one(S)?1:2);if(S.status!=='playing')return;
+ if(P.hand.length>MAXH)S.phase='discard';else nextTurn(S);
+}
+function take(P,id){const i=P.hand.indexOf(id);if(i<0)return false;P.hand.splice(i,1);return true}
+function moveInfo(c,h,P,o){
+ o=o||DEF;
+ const m=M[c.m];if(m.k)return{ok:false,why:c.m+' is a special card.'};
+ const fits=m.w==='any'||h.t==='Jug'||m.w.includes(h.t);
+ if(!fits&&!o.off)return{ok:false,why:c.m+' does not work on a '+h.t+'.'};
+ const ep=fits?c.p:c.p-1;
+ let need=0,gfi=false;
+ if(ep>=h.d)need=m.dp?2:0;else if(ep===h.d-1){need=4;gfi=true}else return{ok:false,why:(fits?'Power '+ep:'Off-type, power '+ep)+' is too low for difficulty '+h.d+'.'};
+ const beta=P.pos<P.high;
+ let cost=o.basic?0:h.t==='Jug'?-1:(o.cheap?Math.max(0,h.d-1):h.d)+(m.pump||0)-(beta?1:0);
+ return{ok:true,need,gfi,cost,beta,offt:!fits};
+}
+function fallNow(S,why){lg(S,why);S.phase='fall';S.climbed=true}
+function doSet(S,id){
+ const P=S.players[S.turn];const ok=S.phase==='set'||(S.phase==='act'&&!S.committed&&S.route.length<tp(S));if(!ok||cruxBad(S,S.route.length,id)||!take(P,id))return;
+ S.route.push({c:id,up:false,by:S.turn});S.lastSet=S.route.length-1;lg(S,nm(S,S.turn)+' set hold '+S.route.length+' face down.');
+ if(one(S))endClimb(S);else S.phase='climb';
+}
+function doReach(S){
+ const P=S.players[S.turn],h=S.route[P.pos];if(!h||h.up||!inAct(S)||(one(S)&&S.skipTurn))return;
+ if(one(S))S.committed=true;
+ h.up=true;const c=card(h.c);lg(S,nm(S,S.turn)+' flipped hold '+(P.pos+1)+': '+c.t+' '+c.d+'.');
+}
+function doMove(S,id){
+ const P=S.players[S.turn],h=S.route[P.pos];if(!inAct(S)||S.skipTurn||!h||!h.up)return;
+ const c=card(id),hc=card(h.c),inf=moveInfo(c,hc,P,S.opts);if(!inf.ok||!take(P,id))return;
+ S.discard.push(id);S.climbed=true;
+ if(inf.need){const r=roll(),ok=r>=inf.need;S.roll={who:S.turn,v:r,need:inf.need,ok,what:inf.gfi?'Go for it':'Deadpoint'};
+  if(!ok){fallNow(S,nm(S,S.turn)+' rolled '+r+' on '+(inf.gfi?'Go for it':'Deadpoint')+' and fell.');return}}
+ P.pump=Math.max(0,P.pump+inf.cost);
+ if(P.pump>10){fallNow(S,nm(S,S.turn)+' pumped out on hold '+(P.pos+1)+' and fell.');return}
+ P.pos++;lg(S,nm(S,S.turn)+' used '+c.m+' to reach hold '+P.pos+(inf.gfi?' (went for it)':'')+'.');
+ if(P.pos>=tp(S)){S.status='over';S.winner=S.turn;S.why=nm(S,S.turn)+' topped out on hold '+tp(S)+'.';lg(S,nm(S,S.turn)+' sent it!');return}
+ if(one(S))endClimb(S);
+}
+function dynoCheck(S){
+ const P=S.players[S.turn];
+ if(!S.route[P.pos]||!S.route[P.pos+1])return'You need 2 holds above you to dyno.';
+ if(P.pos+1>=tp(S)-1)return'You cannot dyno onto the finish hold.';
+ return'';
+}
+function doDyno(S,id){
+ const P=S.players[S.turn];if(!inAct(S)||S.skipTurn||dynoCheck(S)||!take(P,id))return;
+ S.discard.push(id);S.climbed=true;
+ const r=roll(),ok=r>=3;S.roll={who:S.turn,v:r,need:3,ok,what:'Dyno'};
+ S.route[P.pos].up=true;S.route[P.pos+1].up=true;
+ if(!ok){fallNow(S,nm(S,S.turn)+' rolled '+r+' on a Dyno and fell.');return}
+ if(!basic(S)){P.pump+=3;if(P.pump>10){fallNow(S,nm(S,S.turn)+' stuck the Dyno but pumped out.');return}}
+ P.pos+=2;lg(S,nm(S,S.turn)+' dynoed to hold '+P.pos+'.');
+ if(one(S))endClimb(S);
+}
+function doFree(S,id){
+ const P=S.players[S.turn],c=card(id),m=M[c.m];if(!inAct(S)||m.k!=='free'||(basic(S)&&!m.draw)||!take(P,id))return;
+ S.discard.push(id);P.pump=Math.max(0,P.pump-m.rest);if(m.draw)draw(S,P,m.draw);
+ lg(S,nm(S,S.turn)+' played '+c.m+'.');
+}
+function doStop(S){
+ const P=S.players[S.turn];if(!inAct(S))return;
+ if(!S.climbed&&!S.committed&&(!S.skipTurn||one(S))){P.pump=Math.max(0,P.pump-3);lg(S,nm(S,S.turn)+' rested.')}else lg(S,nm(S,S.turn)+' ended their turn on hold '+P.pos+'.');
+ if(P.pos>0&&card(S.route[P.pos-1].c).t==='Jug')P.pump=Math.max(0,P.pump-1);
+ endClimb(S);
+}
+function doRest(S,ids){
+ const P=S.players[S.turn];if(!inAct(S)||S.climbed||S.committed||(S.skipTurn&&!one(S))||mustSet(S))return;
+ ids=[...new Set(ids||[])].filter(x=>P.hand.includes(x)).slice(0,S.opts&&S.opts.cycle?3:0);
+ ids.forEach(x=>{take(P,x);S.discard.push(x)});
+ P.pump=Math.max(0,P.pump-3);lg(S,nm(S,S.turn)+' rested'+(ids.length?' and swapped '+ids.length+' card'+(ids.length>1?'s':''):'')+'.');
+ if(P.pos>0&&card(S.route[P.pos-1].c).t==='Jug')P.pump=Math.max(0,P.pump-1);
+ draw(S,P,ids.length);if(S.status!=='playing')return;
+ endClimb(S);
+}
+function doGiveUp(S){if(inAct(S)&&!S.skipTurn)fallNow(S,nm(S,S.turn)+' couldn’t match the hold and fell.')}
+function doWhip(S){
+ const P=S.players[S.turn];if(S.phase!=='fall')return;
+ let to=0;for(let i=P.pos-1;i>=0;i--){if(S.route[i].up&&card(S.route[i].c).t==='Jug'){to=i+1;break}}
+ P.pos=to;P.pump=5;P.skip=true;lg(S,nm(S,S.turn)+' took the whip and hangs on '+(to?'hold '+to:'the ground')+'.');
+ endClimb(S);
+}
+function doLower(S){
+ const P=S.players[S.turn];if(S.phase!=='fall')return;
+ P.high=Math.max(P.high,P.pos);P.pos=0;P.pump=0;draw(S,P,3);
+ lg(S,nm(S,S.turn)+' lowered off with a highpoint of '+P.high+'.');
+ if(S.status==='playing')endClimb(S);
+}
+function doDiscard(S,id){
+ const P=S.players[S.turn];if(S.phase!=='discard'||!take(P,id))return;
+ S.discard.push(id);if(P.hand.length<=MAXH)nextTurn(S);
+}
+function resetHolds(S){
+ const out=[];for(let i=0;i<Math.min(S.route.length,tp(S)-1);i++){
+  if(!S.route[i].up)continue;
+  if(S.players.some((p,j)=>j!==S.turn&&p.pos<=i))out.push(i);
+ }return out;
+}
+function doReset(S,i,rep,d){
+ const P=S.players[S.turn];if(!inAct(S)||S.resetUsed||S.committed||!resetHolds(S).includes(i))return;
+ const ids=[rep,...d];if(new Set(ids).size!==3||!ids.every(x=>P.hand.includes(x))||cruxBad(S,i,rep))return;
+ ids.forEach(x=>take(P,x));S.discard.push(S.route[i].c,...d);
+ S.route[i]={c:rep,up:true,by:S.turn};S.resetUsed=true;S.lastSet=i;
+ const c=card(rep);lg(S,nm(S,S.turn)+' reset hold '+(i+1)+' to '+c.t+' '+c.d+'.');
+ if(one(S))endClimb(S);
+}
+
+/* ---------- state plumbing ---------- */
+const newLobby=()=>({status:'lobby',opts:Object.assign({},BASICS),players:[],rev:0});
+function tx(mut){
+ if(!roomRef)return;
+ roomRef.transaction(cur=>{
+  let S;try{S=cur&&cur.json?JSON.parse(cur.json):newLobby()}catch(e){S=newLobby()}
+  const r=mut(S);if(r===false)return;if(r&&typeof r==='object')S=r;
+  S.rev=((cur&&cur.rev)||0)+1;return{json:JSON.stringify(S),rev:S.rev,at:Date.now()};
+ },(err,ok)=>{if(err)flash('Could not save that move. Check your connection.');else if(!ok)flash('The table changed. Try that again.')},false);
+}
+function commit(S){const exp=G?G.rev||0:0;sel=null;rest=null;tx(cur=>((cur.rev||0)===exp?S:false))}
+function act(fn,...a){if(!G)return;const S=clone(G);fn(S,...a);commit(S)}
+const meIdx=()=>!G?-1:mode==='online'?G.players.findIndex(p=>p.id===myId):G.turn;
+const myTurn=()=>G&&G.status==='playing'&&meIdx()===G.turn&&(mode==='online'||seen===key());
+const key=()=>G?G.turn+'-'+G.turnNo:'';
+
+/* ---------- views ---------- */
+const ICON={Jug:'<path d="M4 7 Q20 31 36 7 L29 7 Q20 20 11 7 Z"/>',Crimp:'<rect x="3" y="11" width="34" height="9" rx="2.5"/>',Sloper:'<path d="M3 25 Q20 1 37 25 Z"/>',Pinch:'<rect x="13" y="2" width="14" height="26" rx="5"/>',Pocket:'<path fill-rule="evenodd" d="M20 3a12 12 0 1 1 0 24a12 12 0 1 1 0-24zM20 10a5 5 0 1 0 0 10a5 5 0 1 0 0-10z"/>',Sidepull:'<path d="M13 2 Q30 15 13 28 L21 28 Q36 15 21 2 Z"/>',Undercling:'<path d="M4 25 Q20 -1 36 25 L29 25 Q20 11 11 25 Z"/>'};
+const icon=(t,w)=>`<svg width="${w}" height="${Math.round(w*.75)}" viewBox="0 0 40 30" aria-hidden="true"><g fill="${COL[t]}" stroke="#1E2124" stroke-width="2.2" stroke-linejoin="round">${ICON[t]}</g></svg>`;
+const pips=d=>`<span class="pips">${[1,2,3,4].map(k=>`<i class="${k<=d?'on':''}"></i>`).join('')}</span>`;
+function holdTile(h,i,cls,label){
+ if(!h)return`<div class="hold none${cls}">${label||''}</div>`;
+ const c=card(h.c);
+ if(!h.up){const mine=mode==='online'&&G.players[h.by]?.id===myId;return`<div class="hold down${cls}" data-i="${i}"><span class="q">?</span><span class="ht">${mine?esc('You set: '+c.t+' '+c.d):'Face down'}</span></div>`}
+ return`<div class="hold${cls}" data-i="${i}" aria-label="${c.t}, difficulty ${c.d}">${icon(c.t,30)}<span class="ht">${c.t.toUpperCase()}</span><span class="hd">${c.d}${pips(c.d)}</span></div>`;
+}
+function wallView(){
+ const P=G.players[G.turn],pick=rm?.step==='hold'?resetHolds(G):[];let rows='';
+ const TOP=tp(G);
+ for(let i=TOP-1;i>=0;i--){
+  const h=G.route[i],isNext=G.status==='playing'&&P.pos===i&&G.phase!=='set';
+  const fresh=i===G.lastSet;
+  const cls=(isNext?' next':'')+(pick.includes(i)?' pick':'')+(fresh?' fresh':'');
+  const label=i===G.route.length?(G.phase==='set'&&G.status==='playing'?'Next hold goes here':'Not set yet'):'';
+  const pw=G.players.map((p,j)=>p.pos===i+1?`<span class="pawn${j===G.turn&&G.status==='playing'?' cur':''}" style="background:${PC[j]}" title="${esc(nm(G,j))}">${esc(initials(nm(G,j)))}</span>`:'').join('');
+  const hp=G.players.map((p,j)=>p.high===i+1&&p.high>p.pos?`<span class="hp" style="border-color:${PC[j]};color:${PC[j]}">HP ${esc(initials(nm(G,j)))}</span>`:'').join('');
+  const tag=(i===TOP-1?'<span class="fintag">FINISH</span>':'')+(isNext&&h?`<span class="nexttag">\u2190 ${esc(nm(G,G.turn))}\u2019s next hold</span>`:'')+(fresh&&!isNext?'<span class="freshtag">\u2190 just played</span>':'');
+  let tile=holdTile(h,i,cls,label);if(pick.includes(i))tile=tile.replace('<div class="hold','<div data-act="rhold" class="hold');
+  rows+=`<div class="slot${i===TOP-1?' fin':''}"><span class="n">${i+1}</span>${tile}<span class="pawns">${pw}${hp}${tag}</span></div>`;
+ }
+ const gp=G.players.map((p,j)=>p.pos===0?`<span class="pawn${j===G.turn&&G.status==='playing'?' cur':''}" style="background:${PC[j]}">${esc(initials(nm(G,j)))}</span>`:'').join('');
+ return`<div class="wall tower"><h3>The tower</h3><p class="sub">${G.route.length} of ${TOP} holds played. Climb from the ground to the finish.</p>${rows}<div class="slot ground"><span class="n">0</span><span style="font:600 12px Inter;color:#A8A49B">Ground</span><span class="pawns">${gp}</span></div><div class="base"></div></div>`;
+}
+function playersView(){
+ return`<div class="players">${G.players.map((p,j)=>{
+  const segs=[...Array(10)].map((_,k)=>`<i class="${k<p.pump?(p.pump>=8?'h':'f'):''}"></i>`).join('');
+  const you=mode==='online'&&p.id===myId?' (you)':'';
+  return`<div class="pl${G.turn===j&&G.status==='playing'?' on':''}"><b><span class="dot" style="background:${PC[j]}"></span>${esc(nm(G,j))}${you}</b>
+  <div class="meta"><span>Hold ${p.pos}/${tp(G)}</span>${basic(G)?'':`<span>Pump ${p.pump}/10</span>`}<span>${p.hand.length} cards</span>${p.skip?'<span>Recovering</span>':''}${p.high>p.pos?'<span>HP '+p.high+'</span>':''}</div>
+  ${basic(G)?'':`<div class="pump" aria-label="Pump ${p.pump} of 10">${segs}</div>`}</div>`}).join('')}</div>`;
+}
+function fitFor(id){
+ if(!myTurn()||rm||rest)return null;
+ const P=G.players[G.turn],c=card(id),m=M[c.m];
+ const setFit=()=>cruxBad(G,G.route.length,id)?{k:'bad',t:'Crux rule: can\u2019t set here'}:{k:'set',t:'Sets as hold '+(G.route.length+1)};
+ if(G.phase==='set')return setFit();
+ const h=G.route[P.pos];
+ if(G.phase==='act'){if(mustSet(G))return setFit();if(G.skipTurn||!h||!h.up)return G.route.length<tp(G)&&!G.committed?setFit():null}
+ else if(G.phase!=='climb'||G.skipTurn)return null;
+ if(!h||!h.up)return null;
+ if(m.k==='free')return basic(G)&&!m.draw?{k:'bad',soft:1,t:'Set it as a hold'}:{k:'ok',t:basic(G)?'Free: draw a card':'Free: play any time'};
+ if(m.k==='dyno'){const w=dynoCheck(G);return w?{k:'bad',t:'Can\u2019t dyno here'}:{k:'gamble',t:'Dyno: roll 3+'}}
+ const inf=moveInfo(c,card(h.c),P,G.opts);
+ const canSet=G.phase==='act'&&!G.committed&&G.route.length<tp(G)&&!cruxBad(G,G.route.length,id);
+ if(!inf.ok)return canSet?{k:'bad',soft:1,t:'Can\u2019t climb with it \u00b7 can set'}:{k:'bad',t:'Doesn\u2019t fit'};
+ if(basic(G))return inf.need>2?{k:'gamble',t:'Go for it: roll '+inf.need+'+'}:{k:'ok',t:inf.need?'Fits, miss on 1':'Fits'};
+ const cost=inf.cost>=0?'+'+inf.cost:''+inf.cost;
+ return inf.need>2?{k:'gamble',t:'Go for it: roll '+inf.need+'+ \u00b7 pump '+cost}:{k:'ok',t:(inf.need?'Fits, miss on 1':'Fits')+' \u00b7 pump '+cost};
+}
+function cardView(id,extra,ph){
+ const c=card(id),m=M[c.m],f=fitFor(id);
+ const B=basic(G);
+ const pw=m.k==='dyno'?'<span class="pw sp">ROLL 3+</span>':m.k==='free'?`<span class="pw sp">${B&&!m.draw?'HOLD ONLY':'FREE'}</span>`:`<span class="pw">${c.p}</span>`;
+ const chips=m.k?'':m.w==='any'?'<span style="background:#5A574F">Any hold</span>':m.w.map(t=>`<span style="background:${COL[t]}">${t}</span>`).join('');
+ const ef=B?(m.k==='dyno'?'Skip the next 2 holds. Roll 3+ or you fall.':m.k==='free'?(m.draw?'Free: draw a card.':'No pump in this mode. Set it as a hold.'):[m.dp?'Roll: miss on a 1':'','Go for it: 1 harder on a 4+'].filter(Boolean).join(' \u00b7 ')):m.k==='dyno'?'Skip the next 2 holds for 3 pump. Miss and you fall.':m.k==='free'?(c.m==='Shake Out'?'Lower your pump by 3.':'Lower your pump by 1 and draw a card.'):[m.pump<0?'\u22121 pump':m.pump>0?'+1 pump':'',m.dp?'Roll: miss on a 1':'','Go for it: 1 harder on a 4+'].filter(Boolean).join(' \u00b7 ');
+ return`<button class="card ph-${ph}${extra}${f&&f.k==='bad'&&!f.soft?' no':''}" data-act="card" data-id="${id}" aria-label="Set side ${c.t} ${c.d}. Climb side ${c.m}${m.k?'':' power '+c.p}.">
+ <div class="cs"><div class="cl" style="background:${COL[c.t]}"><span>SET</span><span>${c.t.toUpperCase()}</span></div><div class="cb">${icon(c.t,48)}<div class="cd"><b>${c.d}</b>${pips(c.d)}</div></div></div>
+ <div class="cc"><span class="cl2">CLIMB</span><div class="ct"><span class="mn">${c.m}</span>${pw}</div>${chips?`<div class="chips">${chips}</div>`:''}<div class="ef">${ef}</div></div>
+ ${f?`<div class="fit ${f.k}">${esc(f.t)}</div>`:''}</button>`;
+}
+function handView(i){
+ const P=G.players[i];if(!P)return'';
+ const ph=myTurn()&&!rm&&!rest?(G.phase==='set'||(G.phase==='act'&&mustSet(G))?'set':G.phase==='climb'||(G.phase==='act'&&G.committed)?'climb':''):'';
+ const cls=id=>rest?(rest.includes(id)?' dis':''):rm?.step==='cards'?(rm.rep===id?' rep':rm.dis.includes(id)?' dis':''):(sel===id?' sel':'');
+ const tip=G.phase==='act'&&!ph&&myTurn()?'Top half: set it as a hold. Bottom half: climb with it. The strip shows if it fits the next hold.':ph==='set'?'You\u2019re setting: look at the top half of each card.':ph==='climb'?'You\u2019re climbing: look at the bottom half. Green fits, yellow is a roll.':'Top half: the hold you can set. Bottom half: the move you climb with.';
+ return`<div class="turn handp"><h2>${mode==='local'?esc(nm(G,i))+'\u2019s hand':'Your hand'} \u00b7 ${P.hand.length} cards</h2><p class="note">${tip}</p><div class="hand">${P.hand.map(id=>cardView(id,cls(id),ph)).join('')}</div></div>`;
+}
+const helpView=()=>basic(G)?`<details class="help" open><summary>How a turn works</summary><ol><li>Each turn, do <b>one</b> thing: <b>set</b> a hold on top of the route, <b>climb</b> one hold, <b>swap</b> up to 3 cards, or <b>reset</b> a hold above an opponent.</li><li><b>Climb:</b> flip the next hold if it's face down, then grab it with a move whose colored chips include that hold type and whose power is at least the hold's number. One power short? Go for it and roll 4+. Miss a roll and you fall.</li><li><b>Falling:</b> take the whip (drop to the nearest Jug and skip your next climb) or lower off (back to the ground, draw 3). If there's no hold above you, you must set. You draw 1 card at the end of every turn. First to the finish wins.</li></ol></details>`:one(G)?`<details class="help"><summary>How a turn works</summary><ol><li>Each turn, do <b>one</b> thing: <b>set</b> a hold on top of the route, <b>climb</b> one hold, or <b>rest</b>.</li><li><b>Climb:</b> flip the next hold if it's face down, then grab it with a move that fits its type and has enough power. One power short? Go for it and roll 4+. The hold's difficulty goes on your pump. Over 10 and you fall.</li><li><b>Rest:</b> lower your pump by 3. If there's no hold above you, you must set. Free cards don't use your turn. You draw 1 card at the end of every turn.</li></ol></details>`:`<details class="help"><summary>How a turn works</summary><ol><li><b>Set:</b> pick a card and put its top half (the hold) face down on top of the route.</li><li><b>Climb:</b> flip the next hold above you, then use a card's bottom half (the move) to grab it. The move must fit the hold type and have power at least equal to its difficulty. One power short? Go for it and roll 4+. Each hold adds its difficulty to your pump. Over 10 and you fall.</li><li><b>Draw:</b> stop whenever you like, or rest to lower your pump. You draw 2 at the end of your turn.</li></ol></details>`;
+function rollView(){
+ const r=G.roll;if(!r)return'';
+ return`<span class="die ${r.ok?'good':'bad'}"><b>${r.v}</b>${esc(nm(G,r.who))} · ${esc(r.what)} needed ${r.need}+ · ${r.ok?'stuck it':'fell'}</span>`;
+}
+function climbOpts(P,nx,s){
+ const hc=card(nx.c);
+ if(!s)return`<p class="note">To climb, pick a move card for hold ${P.pos+1} (${hc.t} ${hc.d}).</p>`;
+ const m=M[s.m];if(m.k==='free')return'';
+ if(m.k==='dyno'){const w=dynoCheck(G);return w?`<p class="note">${w}</p>`:`<button class="go" data-act="dyno">Dyno: roll 3+ to pass holds ${P.pos+1} and ${P.pos+2}</button>`}
+ const inf=moveInfo(s,hc,P,G.opts);if(!inf.ok)return`<p class="note">${esc(inf.why)}</p>`;
+ const after=Math.max(0,P.pump+inf.cost);
+ if(basic(G))return`<button class="go" data-act="move">${inf.gfi?'Go for it with':'Climb with'} ${s.m}${inf.need?' (roll '+inf.need+'+)':''}</button>`;
+ return`<button class="go" data-act="move">Climb with ${s.m}${inf.need?' (roll '+inf.need+'+)':''} \u00b7 pump ${P.pump}\u2192${after}${after>10?' (you\u2019ll pump out)':''}</button>`;
+}
+const freeOpt=s=>s&&M[s.m].k==='free'&&(!basic(G)||M[s.m].draw)?`<button data-act="free">Play ${s.m} (free)</button>`:'';
+function turnView(){
+ const P=G.players[G.turn],who=esc(nm(G,G.turn));
+ if(!myTurn()){
+  const what={act:'is taking their turn',set:'is setting a hold',climb:'is climbing',fall:'fell and is choosing how to recover',discard:'is discarding down to 7'}[G.phase];
+  return`<div class="turn"><h2>${who} ${what}</h2>${rollView()}<p class="note">${mode==='online'&&meIdx()<0?'You are watching. Seats are taken.':'Your hand stays here so you can plan.'}</p></div>`;
+ }
+ let h='',a='';const s=sel!=null?card(sel):null;
+ if(G.phase==='set'){
+  h=`<h2>Set a hold</h2><p>Pick a card. Its hold goes face down on top of the route as hold ${G.route.length+1}.</p>`;
+  const bad=sel!=null&&cruxBad(G,G.route.length,sel);
+  a=bad?`<p class="note">Crux rule: you can't set a difficulty 4 right above another 4.</p>`:`<button class="go" data-act="set" ${sel==null?'disabled':''}>${s?'Set '+s.t+' '+s.d+' face down':'Pick a card first'}</button>`;
+  if(G.opts&&G.opts.crux)h+=`<p class="note">Crux rule is on: no two difficulty 4 holds in a row${P.hand.every(x=>cruxHit(G,G.route.length,x))?'. You have nothing else to set, so it\u2019s waived this turn':''}.</p>`;
+ }else if(G.phase==='fall'){
+  let to=0;for(let i=P.pos-1;i>=0;i--){if(G.route[i].up&&card(G.route[i].c).t==='Jug'){to=i+1;break}}
+  h=`<h2>You fell</h2>${rollView()}<p>Pick how you recover.</p>`;
+  a=basic(G)?`<button data-act="whip">Take the whip: drop to ${to?'hold '+to:'the ground'}, skip your next climb</button><button class="go" data-act="lower">Lower off: back to the ground, draw 3 cards</button>`:`<button data-act="whip">Take the whip: drop to ${to?'hold '+to:'the ground'}, pump 5, skip next climb</button><button class="go" data-act="lower">Lower off: back to the ground, pump 0, draw 3, cheaper holds up to ${Math.max(P.high,P.pos)}</button>`;
+ }else if(G.phase==='discard'){
+  h=`<h2>Discard down to ${MAXH}</h2><p>${P.hand.length-MAXH} to go. Pick a card to throw away.</p>`;
+  a=`<button class="go" data-act="discard" ${sel==null?'disabled':''}>Discard${s?' '+s.m+' / '+s.t:''}</button>`;
+ }else if(rest){
+  h=basic(G)?`<h2>Swap cards</h2><p>Tap up to 3 cards to trade for new ones.</p>`:`<h2>Rest</h2><p>Your pump drops by 3. Tap up to 3 cards to swap for new ones, or swap none.</p>`;
+  a=`<button class="go" data-act="restdo">${basic(G)?'Swap '+rest.length+' card'+(rest.length===1?'':'s'):'Rest'+(rest.length?' and swap '+rest.length:'')}</button><button class="alt" data-act="restcancel">Cancel</button>`;
+ }else if(rm){
+  if(rm.step==='hold'){h=`<h2>Reset a hold</h2><p>Tap a face-up hold that sits above an opponent. It costs 2 cards plus the replacement.</p>`}
+  else{h=`<h2>Reset hold ${rm.i+1}</h2><p>Tap the card whose hold replaces it (green), then 2 cards to discard (red).</p>`;
+   a=`<button class="go" data-act="rdo" ${rm.rep==null||rm.dis.length<2?'disabled':''}>Confirm reset</button>`}
+  a+=`<button class="alt" data-act="rcancel">Cancel</button>`;
+ }else if(G.phase==='act'){
+  const nx=G.route[P.pos],full=G.route.length>=tp(G),ms=mustSet(G),cyc=G.opts&&G.opts.cycle;
+  if(G.committed){
+   const hc=card(nx.c);h=`<h2>Finish your climb</h2>${rollView()}<p>You flipped hold ${P.pos+1}: ${hc.t} ${hc.d}. Grab it with a move, or end your turn hanging where you are.</p>`;
+   a+=climbOpts(P,nx,s)+freeOpt(s)+`<button class="alt" data-act="stop">End turn without grabbing</button><button class="alt" data-act="giveup">I can't match it (fall)</button>`;
+  }else{
+   h=`<h2>Pick one action</h2>${rollView()}<p>${ms?'There\u2019s no hold above you, so you have to set one this turn.':G.skipTurn?'You took the whip last turn, so you can set or rest, but not climb.':(basic(G)?'Set a hold, climb one hold, or swap cards. Chalk Up is free.':'Set a hold, climb one hold, or rest. Free cards don\u2019t use your action.')}</p>`;
+   if(!full){const bad=sel!=null&&cruxBad(G,G.route.length,sel);
+    a+=bad?`<p class="note">Crux rule: you can't set a difficulty 4 right above another 4.</p>`:`<button class="${ms?'go':''}" data-act="set" ${sel==null?'disabled':''}>${s?'Set '+s.t+' '+s.d+' as hold '+(G.route.length+1):'Set: pick a card'}</button>`}
+   if(!ms&&!G.skipTurn&&nx){a+=nx.up?climbOpts(P,nx,s):`<button class="go" data-act="reach">Climb: flip hold ${P.pos+1}</button>`}
+   a+=freeOpt(s);
+   if(!ms)a+=basic(G)?`<button class="alt" data-act="${cyc?'rest':'stop'}">${cyc?'Swap up to 3 cards':'Pass'}</button>`:`<button class="alt" data-act="${cyc?'rest':'stop'}">Rest: \u22123 pump${cyc?', swap up to 3':''}</button>`;
+   if(!G.resetUsed&&P.hand.length>=3&&resetHolds(G).length)a+=`<button class="alt" data-act="reset">Reset a hold (uses your turn)</button>`;
+  }
+ }else if(G.skipTurn){
+  h=`<h2>Recovering</h2><p>You took the whip last turn, so no climbing this turn.</p>`;a=`<button class="go" data-act="stop">End turn</button>`;
+ }else{
+  const nx=G.route[P.pos];
+  if(!nx){h=`<h2>Nothing above you yet</h2><p>The next hold hasn't been set. End your turn.</p>`}
+  else if(!nx.up){h=`<h2>Hold ${P.pos+1} is face down</h2><p>Reach for it to flip it, then pick a move.</p>`;a=`<button class="go" data-act="reach">Reach for hold ${P.pos+1}</button>`}
+  else{
+   const hc=card(nx.c);h=`<h2>Next: hold ${P.pos+1}, ${hc.t} ${hc.d}</h2>${rollView()}`;
+   if(s){const m=M[s.m];
+    if(m.k==='free')a+=`<button class="go" data-act="free">Play ${s.m}</button>`;
+    else if(m.k==='dyno'){const w=dynoCheck(G);a+=w?`<p class="note">${w}</p>`:`<button class="go" data-act="dyno">Dyno: roll 3+ to pass holds ${P.pos+1} and ${P.pos+2}</button>`}
+    else{const inf=moveInfo(s,hc,P,G.opts);
+     if(!inf.ok)a+=`<p class="note">${esc(inf.why)}</p>`;
+     else{const after=Math.max(0,P.pump+inf.cost);a+=`<button class="go" data-act="move">${inf.gfi?'Go for it with ':'Use '}${s.m}${inf.offt?' off-type':''}${inf.need?' (roll '+inf.need+'+)':''} · pump ${P.pump}→${after}${after>10?' (you’ll pump out)':''}${inf.beta?' · beta':''}</button>`}}
+   }else a+=`<p class="note">Pick a move card that fits a ${hc.t}${hc.t==='Jug'?' (any move works)':''} with power ${hc.d}+, or ${hc.d-1} to Go for it.${G.opts&&G.opts.off?' Moves that don\u2019t fit count as 1 less power.':''}</p>`;
+  }
+  a+=G.climbed?`<button class="alt" data-act="stop">Stop and end turn</button>`:`<button class="alt" data-act="${G.opts&&G.opts.cycle?'rest':'stop'}">Rest: skip climbing, −3 pump${G.opts&&G.opts.cycle?', swap up to 3':''}</button>`;
+  if(nx&&nx.up)a+=`<button class="alt" data-act="giveup">I can't match it (fall)</button>`;
+  if(!G.resetUsed&&P.hand.length>=3&&resetHolds(G).length)a+=`<button class="alt" data-act="reset">Reset a hold</button>`;
+ }
+ const st=G.phase==='set'?1:G.phase==='discard'?3:2;
+ const steps=one(G)?`<div class="steps"><span class="on">One action per turn</span></div>`:`<div class="steps">${['Set','Climb','Draw'].map((x,k)=>`<span class="${k+1===st?'on':''}">${k+1}. ${x}</span>`).join('')}</div>`;
+ return`<div class="turn">${steps}${h}<div class="acts">${a}</div></div>`;
+}
+function seatView(j,me){
+ const p=G.players[j],on=G.turn===j&&G.status==='playing';
+ const you=(mode==='online'&&p.id===myId)?' (you)':'';
+ const doing=on?({act:'Taking their turn',set:'Setting a hold',climb:'Climbing',fall:'Fell, choosing how to recover',discard:'Discarding'}[G.phase]||''):'';
+ const tags=[`Hold ${p.pos}/${tp(G)}`,basic(G)?'':`Pump ${p.pump}/10`,p.skip?'Recovering':'',p.high>p.pos?'HP '+p.high:''].filter(Boolean).map(t=>`<span>${t}</span>`).join('');
+ const backs=me?'':`<div class="backs" aria-label="${p.hand.length} cards">${p.hand.map(()=>'<i></i>').join('')}</div>`;
+ return`<div class="seat${on?' on':''}"><b><span class="pawn" style="background:${PC[j]};width:24px;height:24px;font-size:10px">${esc(initials(nm(G,j)))}</span>${esc(nm(G,j))}${you}</b>${me?`<div style="display:grid;gap:4px"><div class="meta">${tags}<span>${p.hand.length} cards</span></div>${doing?`<span class="doing">${me&&myTurn()?'Your turn':doing}</span>`:''}</div>`:`<div class="meta">${tags}</div>${backs}${doing?`<span class="doing">${doing}</span>`:''}`}</div>`;
+}
+function gameView(){
+ const vi=mode==='online'?meIdx():(seen===key()?G.turn:-1);
+ const anchor=vi>=0?vi:(mode==='online'?-1:G.turn),n=G.players.length;
+ const others=anchor<0?G.players.map((_,j)=>j):[...Array(n-1)].map((_,k)=>(anchor+1+k)%n);
+ let top=[],L=null,Rr=null;
+ if(anchor<0)top=others;else if(others.length===1)top=others;else if(others.length===2){L=others[0];Rr=others[1]}else{L=others[0];top=[others[1]];Rr=others[2]}
+ const o=Object.assign({},DEF,G.opts||{}),rl=[o.top+'-hold route',o.off?'off-type moves at −1':'',o.cheap?'holds cost 1 less pump':'',o.endless?'endless deck':'',o.cycle?'swap on rest':'',o.crux?'crux rule':'',o.one?'one action per turn':'',o.basic?'no pump':''].filter(Boolean).join(' · ');
+ app.innerHTML=`<div class="felt">
+  ${top.length?`<div class="seats-top">${top.map(j=>seatView(j,false)).join('')}</div>`:''}
+  <div class="mid"><div class="side-seat l">${L!=null?seatView(L,false):''}</div>${wallView()}<div class="side-seat r">${Rr!=null?seatView(Rr,false):''}</div></div>
+  ${anchor>=0&&vi>=0?`<div class="me-seat">${seatView(vi,true)}</div>`:''}
+ </div>
+ <div class="below">${G.status==='playing'?turnView():''}${vi>=0?handView(vi):''}${helpView()}<details class="log"><summary>Game log</summary><div aria-live="polite">${(G.log||[]).map(t=>`<div>${esc(t)}</div>`).join('')}</div></details><p class="note" style="margin:0">Table rules: ${rl}</p></div>`;
+ ovl.innerHTML='';
+ if(G.status==='over'){
+  ovl.innerHTML=`<div class="ov"><div class="box"><h2>${esc(nm(G,G.winner))} sent it</h2><p>${esc(G.why)}</p><div class="row" style="justify-content:center"><button class="go" data-act="rematch">Rematch</button><button class="alt" data-act="toLobby">New players</button></div></div></div>`;
+ }else if(mode==='local'&&seen!==key()){
+  ovl.innerHTML=`<div class="ov"><div class="box"><h2>Pass to ${esc(nm(G,G.turn))}</h2><p>Everyone else look away. Hands stay hidden until the next player taps.</p><button class="go" data-act="reveal">I'm ${esc(nm(G,G.turn))}, show my hand</button></div></div>`;
+ }
+}
+function startView(){
+ if(online==='setup'){app.innerHTML=`<div class="start"><div class="box"><h2>Almost ready</h2><p>This copy of the game isn't connected to a database yet. Paste your Firebase settings into <b>firebase-config.js</b>, then reload. The README walks you through it.</p></div></div>`;ovl.innerHTML='';return}
+ if(online==='off'){app.innerHTML=`<div class="start"><div class="box"><h2>Can't reach the game server</h2><p>Check your internet connection and reload the page.</p></div></div>`;ovl.innerHTML='';return}
+ app.innerHTML=`<div class="start">
+ <div class="box"><h2>Start a room</h2><p>Make a room and send the link to your friends. No accounts needed.</p><button class="go" data-act="create">Create a room</button></div>
+ <div class="box"><h2>Join a room</h2><p>Got a code from a friend? Type it here.</p><div class="row"><input id="code" placeholder="Room code" maxlength="6" autocapitalize="characters" aria-label="Room code" value="${esc(codeIn)}"><button data-act="joinroom">Join</button></div></div>
+ </div>`;
+ ovl.innerHTML='';
+}
+let codeIn='';
+function lobbyView(){
+ const seated=G.players.some(p=>p.id===myId),full=G.players.length>=4;
+ app.innerHTML=`<div class="start"><div class="box"><h2>Room ${esc(room)}</h2><p>2 to 4 climbers. Send friends the link or the code. Everyone takes a seat on their own phone, and anyone seated can start.</p><div class="row"><input readonly id="link" aria-label="Room link" value="${esc(roomLink())}"><button data-act="copy">Copy link</button></div>
+ <div style="display:grid;gap:8px">${G.players.map((p,j)=>`<div class="seat"><span class="dot" style="background:${PC[j]}"></span>${esc(p.name)}${p.id===myId?' (you)':''}</div>`).join('')||'<p class="note">No one is seated yet.</p>'}</div>
+ ${seated?`<button class="alt" data-act="leave">Leave seat</button>`:full?'<p class="note">The table is full.</p>':`<div class="row"><input id="nick" placeholder="Your climber name" maxlength="20" aria-label="Your climber name" value="${esc(nick)}"><button data-act="join">Take a seat</button></div>`}
+ ${optsView(G.opts,G.players.some(p=>p.id===myId))}
+ <button class="go" data-act="begin" ${seated&&G.players.length>=2?'':'disabled'}>Start the climb</button></div></div>`;
+ ovl.innerHTML='';
+}
+function optsView(o,can){
+ o=Object.assign({},DEF,o||{});const d=can?'':'disabled';
+ return`<div style="display:grid;gap:10px"><h3 style="font-size:16px">Table rules</h3>
+ <div class="row"><span>Route length</span>${[10,12,15].map(n=>`<button class="${o.top===n?'go':'alt'}" data-act="opt" data-k="top" data-v="${n}" ${d}>${n} holds</button>`).join('')}</div>
+ ${[['off','Moves that don\u2019t fit a hold still work at 1 less power'],['cheap','Holds cost 1 less pump'],['basic','No pump (dice, falls and resets stay)'],['one','One action per turn: set, climb one hold, or rest (draw 1 a turn)'],['cycle','Resting lets you swap up to 3 cards'],['crux','Crux rule: no two difficulty 4 holds in a row'],['endless','Reshuffle forever (only topping out wins)']].map(([k,t])=>`<label class="row" style="gap:10px"><input type="checkbox" style="width:22px;min-height:22px" data-opt="${k}" ${o[k]?'checked':''} ${d}>${t}</label>`).join('')}
+ <div class="row"><button class="alt" data-act="preset" data-v="basics" ${d}>No pump</button><button class="alt" data-act="preset" data-v="big3" ${d}>Big three</button><button class="alt" data-act="preset" data-v="book" ${d}>Rulebook</button><button class="alt" data-act="preset" data-v="quick" ${d}>Quick climb</button></div>
+ <p class="note">No pump: the current rules with pump taken out. Big three: 12 holds, swap on rest, crux rule, one action per turn (draw 1 a turn), reshuffle forever. Rulebook: the original rules. Quick climb: 10 holds with every option on.</p></div>`;
+}
+let localOpts=Object.assign({},BASICS),localNames=[],nick='';try{nick=localStorage.getItem('sendit-nick')||''}catch(e){}
+function hasSaved(){try{const s=JSON.parse(localStorage.getItem('sendit-local')||'null');return s&&s.status==='playing'}catch(e){return false}}
+function render(){
+ const f=document.activeElement,fid=f&&f.id,fv=f&&f.value;
+ topacts.innerHTML=mode==='online'?`${room?'<span style="font:600 13px Inter;color:#A8A49B">Room '+esc(room)+'</span>':''}${G&&G.status!=='lobby'?'<button data-act="toLobbyAsk">New game</button>':''}<button data-act="leaveroom">Leave room</button>`:'';
+ if(!mode)startView();else if(!G)app.innerHTML='<div class="start"><div class="box"><h2>Loading the table…</h2></div></div>';else if(G.status==='lobby')lobbyView();else gameView();
+ if(fid){const el=document.getElementById(fid);if(el&&el!==document.activeElement){el.value=fv;el.focus()}}
+}
+
+/* ---------- clicks ---------- */
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.opt;if(!k)return;
+ const o=Object.assign({},DEF,mode==='online'&&G?G.opts:localOpts);o[k]=e.target.checked;
+ if(mode==='online'&&G&&G.status==='lobby'){tx(S=>{if(S.status!=='lobby')return false;S.opts=o})}else{localOpts=o;render()}});
+document.addEventListener('input',e=>{if(e.target.id==='nick')nick=e.target.value;if(e.target.id==='code')codeIn=e.target.value;const m=/^ln(\d)$/.exec(e.target.id);if(m)localNames[+m[1]]=e.target.value});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+ if(a==='reveal'){seen=key();return render()}
+ if(a==='create'){const L='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<4;i++)c+=L[Math.floor(Math.random()*L.length)];location.hash=c;return}
+ if(a==='joinroom'){const c=(codeIn||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);if(c.length<3){flash('Type the room code first.');return}location.hash=c;return}
+ if(a==='leaveroom'){history.replaceState(null,'',location.pathname+location.search);openRoom('');return}
+ if(a==='copy'){const v=roomLink();try{navigator.clipboard.writeText(v).then(()=>flash('Link copied. Send it to your friends.'),()=>flash('Copy this link: '+v))}catch(e){flash('Copy this link: '+v)}return}
+ if(a==='opt'||a==='preset'){
+  const o=Object.assign({},DEF,mode==='online'&&G?G.opts:localOpts);
+  if(a==='opt')o.top=+b.dataset.v;else Object.assign(o,b.dataset.v==='quick'?{top:10,off:true,cheap:true,endless:true,cycle:true,crux:true,one:true}:b.dataset.v==='big3'?{...BIG3,basic:false}:b.dataset.v==='basics'?BASICS:DEF);
+  if(mode==='online'&&G&&G.status==='lobby'){return tx(S=>{if(S.status!=='lobby')return false;S.opts=o})}localOpts=o;return render()}
+ if(!G)return;
+ if(a==='join'){const n=(nick||'').trim().slice(0,20)||'Climber';try{localStorage.setItem('sendit-nick',n)}catch(e){}
+  return tx(S=>{if(S.status!=='lobby'||S.players.some(p=>p.id===myId)||S.players.length>=4)return false;S.players.push({id:myId,name:n})})}
+ if(a==='leave'){return tx(S=>{if(S.status!=='lobby')return false;S.players=S.players.filter(p=>p.id!==myId)})}
+ if(a==='begin'){const S=clone(G);startGame(S);return commit(S)}
+ if(a==='rematch'){const S=clone(G);startGame(S);seen='';return commit(S)}
+ if(a==='toLobby'){if(mode==='local'){mode=null;G=null;return render()}const S={status:'lobby',opts:G.opts,players:G.players.map(p=>({id:p.id,name:p.name}))};return commit(S)}
+ if(a==='toLobbyAsk'){if(b.dataset.sure){const S={status:'lobby',opts:G.opts,players:G.players.map(p=>({id:p.id,name:p.name}))};return commit(S)}b.dataset.sure='1';b.textContent='Tap again to end this game';return}
+ if(!myTurn())return;
+ if(a==='card'){const id=+b.dataset.id;
+  if(rest){if(rest.includes(id))rest=rest.filter(x=>x!==id);else if(rest.length<3)rest.push(id);return render()}
+  if(rm?.step==='cards'){if(rm.rep===id)rm.rep=null;else if(rm.dis.includes(id))rm.dis=rm.dis.filter(x=>x!==id);else if(rm.rep==null)rm.rep=id;else if(rm.dis.length<2)rm.dis.push(id);return render()}
+  sel=sel===id?null:id;return render()}
+ if(a==='rhold'){rm={step:'cards',i:+b.dataset.i,rep:null,dis:[]};return render()}
+ if(a==='reset'){rm={step:'hold'};sel=null;return render()}
+ if(a==='rcancel'){rm=null;return render()}
+ if(a==='rest'){rest=[];sel=null;rm=null;return render()}
+ if(a==='restcancel'){rest=null;return render()}
+ if(a==='restdo'){const r=rest;rest=null;return act(doRest,r)}
+ if(a==='rdo'){const r=rm;rm=null;return act(doReset,r.i,r.rep,r.dis)}
+ const id=sel;
+ if(a==='set')return act(doSet,id);
+ if(a==='reach')return act(doReach);
+ if(a==='move')return act(doMove,id);
+ if(a==='dyno')return act(doDyno,id);
+ if(a==='free')return act(doFree,id);
+ if(a==='stop')return act(doStop);
+ if(a==='giveup')return act(doGiveUp);
+ if(a==='whip')return act(doWhip);
+ if(a==='lower')return act(doLower);
+ if(a==='discard')return act(doDiscard,id);
+});
+
+/* ---------- online ---------- */
+const roomLink=()=>location.origin+location.pathname+'#'+room;
+try{myId=localStorage.getItem('sendit-pid')}catch(e){}
+if(!myId){myId='p'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);try{localStorage.setItem('sendit-pid',myId)}catch(e){}}
+function openRoom(code){
+ if(roomRef){roomRef.off();roomRef=null}
+ room=code;G=null;sel=null;rm=null;rest=null;
+ if(!code||online!=='ready'){mode=null;return render()}
+ mode='online';render();
+ roomRef=db.ref('rooms/'+code);
+ const timer=setTimeout(()=>{if(room===code&&!G)flash('The room is slow to load. Check your connection.')},10000);
+ roomRef.on('value',snap=>{
+  clearTimeout(timer);if(room!==code)return;
+  const v=snap.val();let S;try{S=v&&v.json?JSON.parse(v.json):newLobby()}catch(e){S=newLobby()}
+  const prevKey=key();G=S;if(key()!==prevKey){sel=null;rm=null;rest=null}
+  render();
+ },err=>{clearTimeout(timer);flash('Could not open that room. '+(err&&err.message||''))});
+}
+const hashRoom=()=>(location.hash||'').slice(1).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
+window.addEventListener('hashchange',()=>{if(hashRoom()!==room)openRoom(hashRoom())});
+(function init(){
+ const cfg=window.FIREBASE_CONFIG;
+ if(!cfg||!cfg.apiKey||/PASTE/.test(cfg.apiKey)||!cfg.databaseURL){online='setup';return render()}
+ if(typeof firebase==='undefined'){online='off';return render()}
+ try{firebase.initializeApp(cfg);db=firebase.database();online='ready'}catch(e){online='off'}
+ openRoom(hashRoom());
+})();
+}
+</script>
+</body>
+</html>
