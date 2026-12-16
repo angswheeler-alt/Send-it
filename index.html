@@ -160,12 +160,12 @@ const M={
  'Mono':{w:['Pocket']},'Deadpoint':{w:'any',dp:1},'Campus':{w:['Crimp','Pinch','Pocket']},
  'Dyno':{k:'dyno'},'Chalk Up':{k:'free',draw:1}
 };
-const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2],['Jug',1,'Flag',2],['Jug',1,'Chalk Up',0],
+const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2],['Jug',1,'Flag',2],['Jug',1,'Chalk Up',0],['Jug',1,'Deadpoint',2],
 ['Crimp',1,'Crimp Grip',2],['Crimp',2,'Pinch Squeeze',2],['Crimp',2,'Heel Hook',3],['Crimp',3,'Gaston',3],['Crimp',3,'Open Hand',3],['Crimp',4,'Mono',4],['Crimp',4,'Dyno',0],
 ['Sloper',2,'Crimp Grip',2],['Sloper',2,'Drop Knee',3],['Sloper',3,'Lock Off',3],['Sloper',3,'Pinch Squeeze',3],['Sloper',4,'Campus',4],['Sloper',4,'Lock Off',4],
 ['Pinch',1,'Deadpoint',2],['Pinch',2,'Flag',2],['Pinch',2,'Drop Knee',3],['Pinch',3,'Heel Hook',3],['Pinch',3,'Crimp Grip',3],['Pinch',4,'Open Hand',4],
 ['Pocket',2,'Open Hand',2],['Pocket',3,'Lock Off',3],['Pocket',3,'Flag',3],['Pocket',4,'Heel Hook',4],['Pocket',4,'Gaston',4],
-['Sidepull',1,'Deadpoint',2],['Sidepull',2,'Toe Hook',2],['Sidepull',2,'Crimp Grip',3],['Sidepull',3,'Pinch Squeeze',3],
+['Sidepull',1,'Deadpoint',2],['Sidepull',2,'Toe Hook',2],['Sidepull',2,'Crimp Grip',3],['Sidepull',3,'Pinch Squeeze',3],['Sidepull',3,'Heel Hook',3],
 ['Undercling',1,'Chalk Up',0],['Undercling',2,'Drop Knee',3],['Undercling',3,'Campus',4],['Undercling',3,'Mono',4],['Undercling',4,'Dyno',0]];
 const CARDS=RAW.map(([t,d,m,p],i)=>({n:i+1,t,d,m,p}));
 const card=id=>CARDS[id%CARDS.length];
@@ -182,7 +182,7 @@ const initials=s=>String(s||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice
 function flash(t){clearTimeout(flashT);let f=document.querySelector('.flash');if(!f){f=document.createElement('div');f.className='flash';document.body.append(f)}f.textContent=t;flashT=setTimeout(()=>f.remove(),3200)}
 function lg(S,t){S.log=[t,...(S.log||[])].slice(0,40)}
 
-const MAXH=7,DECK=CARDS.length*2,LN='ABC';
+const MAXH=7,DECK=CARDS.length*2,LN='ABC',VERSION='2026-12-16b',ENGINE=2;
 const BASICS={acts:2,cycle:true,crux:true,basic:true};
 const HEIGHTS={1:10,2:8,3:7};
 const basic=()=>true;
@@ -226,7 +226,7 @@ function deckOut(S){
  S.status='over';S.winner=order[0];S.why='The deck ran out twice, so the highest climber wins.';lg(S,nm(S,order[0])+' wins on height.');
 }
 function startGame(S){
- S.opts=Object.assign({},BASICS);
+ S.opts=Object.assign({},BASICS);S.engine=ENGINE;
  const n=S.players.length,L=Math.max(1,n-1);S.H=HEIGHTS[L]||8;
  S.deck=shuffle([...Array(DECK).keys()]);S.discard=[];S.reshuffles=0;S.log=[];S.roll=null;S.winner=null;S.why='';
  S.lanes=[...Array(L)].map(()=>[]);delete S.route;
@@ -526,6 +526,9 @@ function gameView(){
   ovl.innerHTML=`<div class="ov"><div class="box"><h2>Pass to ${esc(nm(G,G.turn))}</h2><p>Everyone else look away. Hands stay hidden until the next player taps.</p><button class="go" data-act="reveal">I'm ${esc(nm(G,G.turn))}, show my hand</button></div></div>`;
  }
 }
+function oldView(){
+ app.innerHTML=`<div class="start"><div class="box"><h2>This game is from an older version</h2><p>The game has been updated since this round started, and it can't continue. Start a new game with the same players.</p><button class="go" data-act="oldreset">Start a new game</button></div></div>`;ovl.innerHTML='';
+}
 function startView(){
  if(online==='setup'){app.innerHTML=`<div class="start"><div class="box"><h2>Almost ready</h2><p>This copy of the game isn't connected to a database yet. Paste your Firebase settings into <b>firebase-config.js</b>, then reload. The README walks you through it.</p></div></div>`;ovl.innerHTML='';return}
  if(online==='off'){app.innerHTML=`<div class="start"><div class="box"><h2>Can't reach the game server</h2><p>Check your internet connection and reload the page.</p></div></div>`;ovl.innerHTML='';return}
@@ -550,7 +553,7 @@ function hasSaved(){try{const s=JSON.parse(localStorage.getItem('sendit-local')|
 function render(){
  const f=document.activeElement,fid=f&&f.id,fv=f&&f.value;
  topacts.innerHTML=mode==='online'?`${room?'<span style="font:600 13px Inter;color:#A8A49B">Room '+esc(room)+'</span>':''}${G&&G.status!=='lobby'?'<button data-act="toLobbyAsk">New game</button>':''}<button data-act="leaveroom">Leave room</button>`:'';
- if(!mode)startView();else if(!G)app.innerHTML='<div class="start"><div class="box"><h2>Loading the table…</h2></div></div>';else if(G.status==='lobby')lobbyView();else gameView();
+ if(!mode)startView();else if(!G)app.innerHTML='<div class="start"><div class="box"><h2>Loading the table…</h2></div></div>';else if(G.status==='lobby')lobbyView();else if((G.engine||1)<ENGINE)oldView();else gameView();
  if(fid){const el=document.getElementById(fid);if(el&&el!==document.activeElement){el.value=fv;el.focus()}}
 }
 
@@ -567,6 +570,7 @@ document.addEventListener('click',e=>{
  if(!G)return;
  if(a==='join'){const n=(nick||'').trim().slice(0,20)||'Climber';try{localStorage.setItem('sendit-nick',n)}catch(e){}
   return tx(S=>{if(S.status!=='lobby'||S.players.some(p=>p.id===myId)||S.players.length>=4)return false;S.players.push({id:myId,name:n})})}
+ if(a==='oldreset'){return tx(S=>{if(S.status==='lobby'||(S.engine||1)>=ENGINE)return false;return{status:'lobby',players:(S.players||[]).map(p=>({id:p.id,name:p.name}))}})}
  if(a==='leave'){return tx(S=>{if(S.status!=='lobby')return false;S.players=S.players.filter(p=>p.id!==myId)})}
  if(a==='begin'){const S=clone(G);S.opts=Object.assign({},BASICS);startGame(S);return commit(S)}
  if(a==='rematch'){const S=clone(G);startGame(S);seen='';return commit(S)}
@@ -619,6 +623,8 @@ function openRoom(code){
 }
 const hashRoom=()=>(location.hash||'').slice(1).toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);
 window.addEventListener('hashchange',()=>{if(hashRoom()!==room)openRoom(hashRoom())});
+setInterval(()=>{if(document.hidden)return;fetch('./version.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{if(v&&v.v&&v.v!==VERSION){flash('Updating to the newest version…');setTimeout(()=>location.reload(),1500)}}).catch(()=>{})},60000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)return;fetch('./version.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{if(v&&v.v&&v.v!==VERSION)location.reload()}).catch(()=>{})});
 (function init(){
  const cfg=window.FIREBASE_CONFIG;
  if(!cfg||!cfg.apiKey||/PASTE/.test(cfg.apiKey)||!cfg.databaseURL){online='setup';return render()}
