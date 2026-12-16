@@ -199,7 +199,7 @@ const initials=s=>String(s||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice
 function flash(t){clearTimeout(flashT);let f=document.querySelector('.flash');if(!f){f=document.createElement('div');f.className='flash';document.body.append(f)}f.textContent=t;flashT=setTimeout(()=>f.remove(),3200)}
 function lg(S,t){S.log=[t,...(S.log||[])].slice(0,40)}
 
-const MAXH=7,DECK=CARDS.length*2,LN='ABC',VERSION='2026-12-16c',ENGINE=2;
+const MAXH=7,DECK=CARDS.length*2,LN='ABC',VERSION='2026-12-16d',ENGINE=2;
 const BASICS={acts:2,cycle:true,crux:true,basic:true};
 const HEIGHTS={1:10,2:8,3:7};
 const basic=()=>true;
@@ -256,7 +256,7 @@ function startGame(S){
  lg(S,'Game on. '+nm(S,S.turn)+' goes first.');
 }
 function startTurn(S){
- S.turnNo++;S.left=S.opts.acts||2;S.resetUsed=false;S.commit=null;
+ S.turnNo++;S.left=S.opts.acts||2;S.resetUsed=false;S.swapUsed=false;S.commit=null;
  S.skipTurn=!!S.players[S.turn].skip;S.phase='act';
 }
 function nextTurn(S){
@@ -332,7 +332,8 @@ function doFree(S,id){
 function doHang(S){if(S.phase!=='act'||!S.commit)return;lg(S,nm(S,S.turn)+' hung on without grabbing.');spend(S)}
 function doPass(S){if(S.phase!=='act'||S.commit||mustSet(S))return;lg(S,nm(S,S.turn)+' ended their turn.');endTurn(S)}
 function doRest(S,ids){
- const P=S.players[S.turn];if(S.phase!=='act'||S.commit||mustSet(S))return;
+ const P=S.players[S.turn];if(S.phase!=='act'||S.commit||S.swapUsed||mustSet(S))return;
+ S.swapUsed=true;
  ids=[...new Set(ids||[])].filter(x=>P.hand.includes(x)).slice(0,3);
  ids.forEach(x=>{take(P,x);S.discard.push(x)});
  lg(S,nm(S,S.turn)+' swapped '+ids.length+' card'+(ids.length===1?'':'s')+'.');
@@ -486,7 +487,7 @@ function handView(i){
  const tip=ph==='set'?'You have to set: look at the top half of each card.':ph==='climb'?'Grab the hold: look at the bottom half. Green fits, yellow is a roll.':'Top half: set it as a hold. Bottom half: climb with it. Tap a glowing hold on the wall to check which cards fit it.';
  return`<div class="turn handp"><h2>Your hand · ${P.hand.length} cards</h2><p class="note">${tip}</p><div class="hand">${P.hand.map(id=>cardView(id,cls(id),ph)).join('')}</div></div>`;
 }
-const helpView=()=>`<details class="help"><summary>How a turn works</summary><ol><li>Each turn you get <b>2 actions</b>, in any mix: <b>set</b> a hold on top of a route, <b>climb</b> one hold, <b>swap</b> up to 3 cards, or <b>reset</b> a hold above an opponent. Chalk Up is free.</li><li><b>Climb:</b> tap a glowing hold on the wall. That's the next hold up${nLanes(G)>1?', or the hold at your height on the route next to you':''}. If it's face down, flipping it is part of the climb. Grab it with a move whose colored chips include that hold type and whose power is at least its number. One power short? Go for it and roll 4+.</li><li><b>Falling</b> ends your turn: take the whip (drop to the nearest Jug and skip climbing next turn) or lower off (back to the ground, draw 3).</li><li>${nLanes(G)>1?'There is one route per player, minus one. ':''}If you can't climb anything, you must set. You draw 1 card at the end of your turn. First to the top wins. If the deck runs out a second time, the highest climber wins.</li></ol></details>`;
+const helpView=()=>`<details class="help"><summary>How a turn works</summary><ol><li>Each turn you get <b>2 actions</b>, in any mix: <b>set</b> a hold on top of a route, <b>climb</b> one hold, <b>swap</b> up to 3 cards (once per turn), or <b>reset</b> a hold above an opponent. Chalk Up is free.</li><li><b>Climb:</b> tap a glowing hold on the wall. That's the next hold up${nLanes(G)>1?', or the hold at your height on the route next to you':''}. If it's face down, flipping it is part of the climb. Grab it with a move whose colored chips include that hold type and whose power is at least its number. One power short? Go for it and roll 4+.</li><li><b>Falling</b> ends your turn: take the whip (drop to the nearest Jug and skip climbing next turn) or lower off (back to the ground, draw 3).</li><li>${nLanes(G)>1?'There is one route per player, minus one. ':''}If you can't climb anything, you must set. You draw 1 card at the end of your turn. First to the top wins. If the deck runs out a second time, the highest climber wins.</li></ol></details>`;
 function rollView(){
  const r=G.roll;if(!r)return'';
  return`<span class="die ${r.ok?'good':'bad'}"><b>${r.v}</b>${esc(nm(G,r.who))} · ${esc(r.what)} needed ${r.need}+ · ${r.ok?'stuck it':'fell'}</span>`;
@@ -537,7 +538,7 @@ function turnView(){
    }
    if(anyOpen(S))a+=setButtons(s,ms);
    if(s&&M[s.m].k==='free'&&M[s.m].draw)a+=`<button data-act="free">Play ${s.m} (free)</button>`;
-   if(!ms){a+=`<button class="alt" data-act="rest">Swap up to 3 cards</button>`;
+   if(!ms){if(!S.swapUsed)a+=`<button class="alt" data-act="rest">Swap up to 3 cards (once per turn)</button>`;
     if(!S.resetUsed&&P.hand.length>=3&&resetHolds(S).length)a+=`<button class="alt" data-act="reset">Reset a hold</button>`;
     a+=`<button class="alt" data-act="pass">End turn${S.left>1?' (skip '+S.left+' actions)':S.left===1?' (skip last action)':''}</button>`;}
   }
@@ -591,7 +592,7 @@ function lobbyView(){
  app.innerHTML=`<div class="start"><div class="box"><h2>Room ${esc(room)}</h2><p>2 to 4 climbers. Send friends the link or the code. Everyone takes a seat on their own phone, and anyone seated can start.</p><div class="row"><input readonly id="link" aria-label="Room link" value="${esc(roomLink())}"><button data-act="copy">Copy link</button></div>
  <div style="display:grid;gap:8px">${G.players.map((p,j)=>`<div class="lseat"><span class="dot" style="background:${PC[j]}"></span>${esc(p.name)}${p.id===myId?' (you)':''}</div>`).join('')||'<p class="note">No one is seated yet.</p>'}</div>
  ${seated?`<button class="alt" data-act="leave">Leave seat</button>`:full?'<p class="note">The table is full.</p>':`<div class="row"><input id="nick" placeholder="Your climber name" maxlength="20" aria-label="Your climber name" value="${esc(nick)}"><button data-act="join">Take a seat</button></div>`}
- <p class="note">Rules: one route per player, minus one (2 players: 1 tower, 3 players: 2 routes, 4 players: 3 routes). 2 actions per turn: set, climb, swap cards, or reset. Dice and falls. First to the top wins, or the highest climber when the deck runs out a second time.</p>
+ <p class="note">Rules: one route per player, minus one (2 players: 1 tower, 3 players: 2 routes, 4 players: 3 routes). 2 actions per turn: set, climb, swap cards (once per turn), or reset. Dice and falls. First to the top wins, or the highest climber when the deck runs out a second time.</p>
  <button class="go" data-act="begin" ${seated&&G.players.length>=2?'':'disabled'}>Start the climb</button></div></div>`;
  ovl.innerHTML='';
 }
