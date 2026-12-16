@@ -131,6 +131,18 @@ input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:2p
 .tower{max-width:400px;margin:0 auto;width:100%;box-shadow:0 10px 24px rgba(0,0,0,.35)}
 .tower .base{height:10px;border-radius:0 0 10px 10px;background:#3E2715;margin:6px -12px -14px}
 .hold.fresh{box-shadow:0 0 0 3px #FFD23F}
+.wrow{display:grid;grid-template-columns:22px repeat(var(--nl),minmax(0,1fr));gap:6px;align-items:center;min-height:40px}
+.wrow .n{font:700 12px Inter;color:#A8A49B;text-align:right}.wrow.fin .n{color:#FFD23F}
+.whead{min-height:22px}.lhead{font:700 11px Inter;letter-spacing:.06em;color:#E7E3DA;text-align:center;text-transform:uppercase}
+.cell{position:relative;min-width:0}.cpawns{position:absolute;right:-5px;top:-9px;display:flex;gap:2px;z-index:1}.cpawns .pawn{width:22px;height:22px;font-size:9px}
+.wrow .hold{grid-template-columns:28px minmax(0,1fr) auto;padding:0 7px 0 3px;gap:4px}
+.wrow .hold.down{grid-template-columns:22px minmax(0,1fr)}
+.wrow .hold.none{font-size:10px}
+.hold[data-act]{cursor:pointer}.hold.chosen{outline:3px solid #FFD23F;outline-offset:2px}
+.lanes-3 .wrow .hold .ht{display:none}.lanes-3 .wrow .hold{grid-template-columns:28px auto;justify-content:space-between}
+.finline{display:flex;justify-content:flex-end;margin-bottom:2px}
+.wall .ground{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:2px solid #3A3E43;margin-top:6px;padding-top:8px}
+
 .freshtag{font:700 10px Inter;color:#FFD23F}
 .below{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .log summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:28px}
@@ -160,20 +172,9 @@ const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2
 ['Undercling',1,'Chalk Up',0],['Undercling',2,'Drop Knee',3],['Undercling',3,'Campus',4],['Undercling',3,'Mono',4],['Undercling',4,'Dyno',0]];
 const CARDS=RAW.map(([t,d,m,p],i)=>({n:i+1,t,d,m,p}));
 const card=id=>CARDS[id%40];
-const MAXH=7,DECK=80;
-const DEF={top:15,off:false,cheap:false,endless:false,cycle:false,crux:false,one:false,basic:false};
-const BIG3={top:12,off:false,cheap:false,endless:true,cycle:true,crux:true,one:true};
-const BASICS={top:10,off:false,cheap:false,endless:false,cycle:true,crux:true,one:true,basic:true};
-const one=S=>!!(S&&S.opts&&S.opts.one);
-const basic=S=>!!(S&&S.opts&&S.opts.basic);
-const firstPhase=S=>one(S)?'act':S.route.length<tp(S)?'set':'climb';
-const mustSet=S=>one(S)&&!S.route[S.players[S.turn].pos]&&S.route.length<tp(S);
-const inAct=S=>S.phase==='climb'||S.phase==='act';
-const cruxHit=(S,i,id)=>id!=null&&!!(S.opts&&S.opts.crux)&&card(id).d===4&&[S.route[i-1],S.route[i+1]].some(h=>h&&card(h.c).d===4);
-const cruxBad=(S,i,id)=>cruxHit(S,i,id)&&(i<S.route.length||S.players[S.turn].hand.some(x=>!cruxHit(S,i,x)));
-const tp=S=>(S&&S.opts&&S.opts.top)||15;
 
-let rest=null,G=null,mode=null,db=null,roomRef=null,room='',myId=null,usr=null,sel=null,rm=null,seen='',online='wait',flashT=null,unsub=null;
+
+let tgtSel=null,rest=null,G=null,mode=null,db=null,roomRef=null,room='',myId=null,usr=null,sel=null,rm=null,seen='',online='wait',flashT=null,unsub=null;
 const app=document.getElementById('app'),ovl=document.getElementById('ovl'),topacts=document.getElementById('topacts');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -184,145 +185,177 @@ const initials=s=>String(s||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice
 function flash(t){clearTimeout(flashT);let f=document.querySelector('.flash');if(!f){f=document.createElement('div');f.className='flash';document.body.append(f)}f.textContent=t;flashT=setTimeout(()=>f.remove(),3200)}
 function lg(S,t){S.log=[t,...(S.log||[])].slice(0,40)}
 
+const MAXH=7,DECK=80,LN='ABC';
+const BASICS={acts:2,cycle:true,crux:true,basic:true};
+const HEIGHTS={1:10,2:8,3:7};
+const basic=()=>true;
+const tp=S=>(S&&S.H)||10;
+const nLanes=S=>(S&&S.lanes?S.lanes.length:1);
+const rname=(S,l)=>nLanes(S)>1?'route '+LN[l]:'the tower';
+const laneOpen=(S,l)=>S.lanes[l]&&S.lanes[l].length<tp(S);
+const anyOpen=S=>S.lanes.some((L,l)=>laneOpen(S,l));
+function targets(S){
+ const P=S.players[S.turn];if(S.commit)return[S.commit];
+ const t=[];
+ if(P.pos===0){S.lanes.forEach((L,l)=>{if(L[0])t.push({l,i:0})})}
+ else{const L=S.lanes[P.lane];if(L[P.pos])t.push({l:P.lane,i:P.pos});
+  for(const d of[-1,1]){const l=P.lane+d,X=S.lanes[l];if(X&&X[P.pos-1])t.push({l,i:P.pos-1,side:true})}}
+ return t;
+}
+const isTarget=(S,l,i)=>targets(S).some(t=>t.l===l&&t.i===i);
+const mustSet=S=>S.phase==='act'&&!S.commit&&!S.skipTurn&&S.players[S.turn].hand.length>0&&targets(S).length===0&&anyOpen(S);
+const cruxHit=(S,l,i,id)=>id!=null&&!!(S.opts&&S.opts.crux)&&card(id).d===4&&[S.lanes[l][i-1],S.lanes[l][i+1]].some(h=>h&&card(h.c).d===4);
+function cruxBad(S,l,i,id){
+ if(!cruxHit(S,l,i,id))return false;
+ if(i<S.lanes[l].length)return true;
+ const P=S.players[S.turn];
+ return P.hand.some(x=>S.lanes.some((L,l2)=>laneOpen(S,l2)&&!cruxHit(S,l2,L.length,x)));
+}
+const canSetAny=(S,id)=>S.lanes.some((L,l)=>laneOpen(S,l)&&!cruxBad(S,l,L.length,id));
+
 /* ---------- rules engine ---------- */
 function draw(S,P,n){
  for(let k=0;k<n;k++){
   if(!S.deck.length){
    if(!S.discard.length)return;
-   if(S.reshuffles>=1&&!(S.opts&&S.opts.endless)){deckOut(S);return}
-   S.deck=shuffle(S.discard);S.discard=[];S.reshuffles++;lg(S,S.opts&&S.opts.endless?'The deck was reshuffled.':'The deck ran out and was reshuffled. Next time it runs out, the highest climber wins.');
+   if(S.reshuffles>=1){deckOut(S);return}
+   S.deck=shuffle(S.discard);S.discard=[];S.reshuffles++;lg(S,'The deck ran out and was reshuffled. Next time it runs out, the highest climber wins.');
   }
   P.hand.push(S.deck.pop());
  }
 }
 function deckOut(S){
- const order=S.players.map((p,i)=>i).sort((a,b)=>S.players[b].pos-S.players[a].pos||S.players[a].pump-S.players[b].pump);
+ const order=S.players.map((p,i)=>i).sort((a,b)=>S.players[b].pos-S.players[a].pos);
  S.status='over';S.winner=order[0];S.why='The deck ran out twice, so the highest climber wins.';lg(S,nm(S,order[0])+' wins on height.');
 }
 function startGame(S){
- S.opts=Object.assign({},DEF,S.opts||{});
- S.deck=shuffle([...Array(DECK).keys()]);S.discard=[];S.route=[];S.reshuffles=0;S.log=[];S.roll=null;S.winner=null;S.why='';
- S.players=S.players.map(p=>({id:p.id,name:p.name,hand:[],pos:0,pump:0,high:0,skip:false}));
- for(let i=0;i<3;i++)S.route.push({c:S.deck.pop(),up:true,by:-1});S.lastSet=-1;
+ S.opts=Object.assign({},BASICS);
+ const n=S.players.length,L=Math.max(1,n-1);S.H=HEIGHTS[L]||8;
+ S.deck=shuffle([...Array(DECK).keys()]);S.discard=[];S.reshuffles=0;S.log=[];S.roll=null;S.winner=null;S.why='';
+ S.lanes=[...Array(L)].map(()=>[]);delete S.route;
+ S.players=S.players.map(p=>({id:p.id,name:p.name,hand:[],pos:0,lane:0,high:0,skip:false}));
+ const k=L===1?3:2;S.lanes.forEach(lane=>{for(let i=0;i<k;i++)lane.push({c:S.deck.pop(),up:true,by:-1})});
+ S.lastSet=null;
  S.players.forEach(p=>draw(S,p,6));
- S.turn=Math.floor(Math.random()*S.players.length);S.turnNo=1;S.status='playing';
- S.climbed=false;S.resetUsed=false;S.skipTurn=false;S.committed=false;S.phase=firstPhase(S);
+ S.turn=Math.floor(Math.random()*n);S.turnNo=0;S.status='playing';
+ startTurn(S);
  lg(S,'Game on. '+nm(S,S.turn)+' goes first.');
+}
+function startTurn(S){
+ S.turnNo++;S.left=S.opts.acts||2;S.resetUsed=false;S.commit=null;
+ S.skipTurn=!!S.players[S.turn].skip;S.phase='act';
 }
 function nextTurn(S){
  if(S.status!=='playing')return;
- S.turn=(S.turn+1)%S.players.length;S.turnNo++;S.climbed=false;S.resetUsed=false;
- S.skipTurn=!!S.players[S.turn].skip;S.committed=false;
- S.phase=firstPhase(S);
+ S.turn=(S.turn+1)%S.players.length;startTurn(S);
 }
-function endClimb(S){
+function endTurn(S){
  const P=S.players[S.turn];
  if(S.skipTurn)P.skip=false;
- draw(S,P,one(S)?1:2);if(S.status!=='playing')return;
+ S.commit=null;
+ draw(S,P,1);if(S.status!=='playing')return;
  if(P.hand.length>MAXH)S.phase='discard';else nextTurn(S);
 }
+function spend(S){
+ S.commit=null;if(S.status!=='playing'||S.phase!=='act')return;
+ S.left--;if(S.left<=0)endTurn(S);
+}
 function take(P,id){const i=P.hand.indexOf(id);if(i<0)return false;P.hand.splice(i,1);return true}
-function moveInfo(c,h,P,o){
- o=o||DEF;
+function moveInfo(c,h){
  const m=M[c.m];if(m.k)return{ok:false,why:c.m+' is a special card.'};
  const fits=m.w==='any'||h.t==='Jug'||m.w.includes(h.t);
- if(!fits&&!o.off)return{ok:false,why:c.m+' does not work on a '+h.t+'.'};
- const ep=fits?c.p:c.p-1;
- let need=0,gfi=false;
- if(ep>=h.d)need=m.dp?2:0;else if(ep===h.d-1){need=4;gfi=true}else return{ok:false,why:(fits?'Power '+ep:'Off-type, power '+ep)+' is too low for difficulty '+h.d+'.'};
- const beta=P.pos<P.high;
- let cost=o.basic?0:h.t==='Jug'?-1:(o.cheap?Math.max(0,h.d-1):h.d)+(m.pump||0)-(beta?1:0);
- return{ok:true,need,gfi,cost,beta,offt:!fits};
+ if(!fits)return{ok:false,why:c.m+' does not work on a '+h.t+'.'};
+ if(c.p>=h.d)return{ok:true,need:m.dp?2:0,gfi:false};
+ if(c.p===h.d-1)return{ok:true,need:4,gfi:true};
+ return{ok:false,why:'Power '+c.p+' is too low for difficulty '+h.d+'.'};
 }
-function fallNow(S,why){lg(S,why);S.phase='fall';S.climbed=true}
-function doSet(S,id){
- const P=S.players[S.turn];const ok=S.phase==='set'||(S.phase==='act'&&!S.committed&&S.route.length<tp(S));if(!ok||cruxBad(S,S.route.length,id)||!take(P,id))return;
- S.route.push({c:id,up:false,by:S.turn});S.lastSet=S.route.length-1;lg(S,nm(S,S.turn)+' set hold '+S.route.length+' face down.');
- if(one(S))endClimb(S);else S.phase='climb';
+function fallNow(S,why){lg(S,why);S.phase='fall';S.commit=null}
+const holdName=(S,l,i)=>'hold '+(i+1)+(nLanes(S)>1?' on route '+LN[l]:'');
+function doSet(S,id,l){
+ const P=S.players[S.turn];
+ if(S.phase!=='act'||S.commit||!laneOpen(S,l)||cruxBad(S,l,S.lanes[l].length,id)||!take(P,id))return;
+ S.lanes[l].push({c:id,up:false,by:S.turn});S.lastSet={l,i:S.lanes[l].length-1};
+ lg(S,nm(S,S.turn)+' set '+holdName(S,l,S.lanes[l].length-1)+' face down.');
+ spend(S);
 }
-function doReach(S){
- const P=S.players[S.turn],h=S.route[P.pos];if(!h||h.up||!inAct(S)||(one(S)&&S.skipTurn))return;
- if(one(S))S.committed=true;
- h.up=true;const c=card(h.c);lg(S,nm(S,S.turn)+' flipped hold '+(P.pos+1)+': '+c.t+' '+c.d+'.');
+function doReach(S,l,i){
+ if(S.phase!=='act'||S.commit||S.skipTurn||!isTarget(S,l,i))return;
+ const h=S.lanes[l][i];if(!h||h.up)return;
+ h.up=true;S.commit={l,i};const c=card(h.c);lg(S,nm(S,S.turn)+' flipped '+holdName(S,l,i)+': '+c.t+' '+c.d+'.');
 }
-function doMove(S,id){
- const P=S.players[S.turn],h=S.route[P.pos];if(!inAct(S)||S.skipTurn||!h||!h.up)return;
- const c=card(id),hc=card(h.c),inf=moveInfo(c,hc,P,S.opts);if(!inf.ok||!take(P,id))return;
- S.discard.push(id);S.climbed=true;
+function doMove(S,id,l,i){
+ const P=S.players[S.turn];if(S.phase!=='act'||S.skipTurn||!isTarget(S,l,i))return;
+ const h=S.lanes[l][i];if(!h||!h.up)return;
+ const c=card(id),inf=moveInfo(c,card(h.c));if(!inf.ok||!take(P,id))return;
+ S.discard.push(id);
  if(inf.need){const r=roll(),ok=r>=inf.need;S.roll={who:S.turn,v:r,need:inf.need,ok,what:inf.gfi?'Go for it':'Deadpoint'};
   if(!ok){fallNow(S,nm(S,S.turn)+' rolled '+r+' on '+(inf.gfi?'Go for it':'Deadpoint')+' and fell.');return}}
- P.pump=Math.max(0,P.pump+inf.cost);
- if(P.pump>10){fallNow(S,nm(S,S.turn)+' pumped out on hold '+(P.pos+1)+' and fell.');return}
- P.pos++;lg(S,nm(S,S.turn)+' used '+c.m+' to reach hold '+P.pos+(inf.gfi?' (went for it)':'')+'.');
- if(P.pos>=tp(S)){S.status='over';S.winner=S.turn;S.why=nm(S,S.turn)+' topped out on hold '+tp(S)+'.';lg(S,nm(S,S.turn)+' sent it!');return}
- if(one(S))endClimb(S);
+ const side=P.pos>0&&l!==P.lane;
+ P.lane=l;P.pos=i+1;
+ lg(S,nm(S,S.turn)+(side?' traversed to ':' climbed to ')+holdName(S,l,i)+' with '+c.m+(inf.gfi?' (went for it)':'')+'.');
+ if(P.pos>=tp(S)){S.status='over';S.winner=S.turn;S.why=nm(S,S.turn)+' topped out'+(nLanes(S)>1?' on route '+LN[l]:'')+'.';lg(S,nm(S,S.turn)+' sent it!');return}
+ spend(S);
 }
-function dynoCheck(S){
- const P=S.players[S.turn];
- if(!S.route[P.pos]||!S.route[P.pos+1])return'You need 2 holds above you to dyno.';
- if(P.pos+1>=tp(S)-1)return'You cannot dyno onto the finish hold.';
- return'';
+function dynoLanes(S){
+ const P=S.players[S.turn];if(S.commit||S.skipTurn)return[];
+ const ls=P.pos===0?S.lanes.map((_,l)=>l):[P.lane];
+ return ls.filter(l=>S.lanes[l][P.pos]&&S.lanes[l][P.pos+1]&&P.pos+1<tp(S)-1);
 }
-function doDyno(S,id){
- const P=S.players[S.turn];if(!inAct(S)||S.skipTurn||dynoCheck(S)||!take(P,id))return;
- S.discard.push(id);S.climbed=true;
+function dynoCheck(S){return dynoLanes(S).length?'':'You need 2 holds above you, not including the finish, to dyno.'}
+function doDyno(S,id,l){
+ const P=S.players[S.turn];if(S.phase!=='act'||!dynoLanes(S).includes(l)||card(id).m!=='Dyno'||!take(P,id))return;
+ S.discard.push(id);
  const r=roll(),ok=r>=3;S.roll={who:S.turn,v:r,need:3,ok,what:'Dyno'};
- S.route[P.pos].up=true;S.route[P.pos+1].up=true;
+ S.lanes[l][P.pos].up=true;S.lanes[l][P.pos+1].up=true;
  if(!ok){fallNow(S,nm(S,S.turn)+' rolled '+r+' on a Dyno and fell.');return}
- if(!basic(S)){P.pump+=3;if(P.pump>10){fallNow(S,nm(S,S.turn)+' stuck the Dyno but pumped out.');return}}
- P.pos+=2;lg(S,nm(S,S.turn)+' dynoed to hold '+P.pos+'.');
- if(one(S))endClimb(S);
+ P.lane=l;P.pos+=2;lg(S,nm(S,S.turn)+' dynoed to '+holdName(S,l,P.pos-1)+'.');
+ spend(S);
 }
 function doFree(S,id){
- const P=S.players[S.turn],c=card(id),m=M[c.m];if(!inAct(S)||m.k!=='free'||(basic(S)&&!m.draw)||!take(P,id))return;
- S.discard.push(id);P.pump=Math.max(0,P.pump-m.rest);if(m.draw)draw(S,P,m.draw);
- lg(S,nm(S,S.turn)+' played '+c.m+'.');
+ const P=S.players[S.turn],c=card(id),m=M[c.m];if(S.phase!=='act'||m.k!=='free'||!m.draw||!take(P,id))return;
+ S.discard.push(id);draw(S,P,m.draw);lg(S,nm(S,S.turn)+' played '+c.m+'.');
 }
-function doStop(S){
- const P=S.players[S.turn];if(!inAct(S))return;
- if(!S.climbed&&!S.committed&&(!S.skipTurn||one(S))){P.pump=Math.max(0,P.pump-3);lg(S,nm(S,S.turn)+' rested.')}else lg(S,nm(S,S.turn)+' ended their turn on hold '+P.pos+'.');
- if(P.pos>0&&card(S.route[P.pos-1].c).t==='Jug')P.pump=Math.max(0,P.pump-1);
- endClimb(S);
-}
+function doHang(S){if(S.phase!=='act'||!S.commit)return;lg(S,nm(S,S.turn)+' hung on without grabbing.');spend(S)}
+function doPass(S){if(S.phase!=='act'||S.commit||mustSet(S))return;lg(S,nm(S,S.turn)+' ended their turn.');endTurn(S)}
 function doRest(S,ids){
- const P=S.players[S.turn];if(!inAct(S)||S.climbed||S.committed||(S.skipTurn&&!one(S))||mustSet(S))return;
- ids=[...new Set(ids||[])].filter(x=>P.hand.includes(x)).slice(0,S.opts&&S.opts.cycle?3:0);
+ const P=S.players[S.turn];if(S.phase!=='act'||S.commit||mustSet(S))return;
+ ids=[...new Set(ids||[])].filter(x=>P.hand.includes(x)).slice(0,3);
  ids.forEach(x=>{take(P,x);S.discard.push(x)});
- P.pump=Math.max(0,P.pump-3);lg(S,nm(S,S.turn)+' rested'+(ids.length?' and swapped '+ids.length+' card'+(ids.length>1?'s':''):'')+'.');
- if(P.pos>0&&card(S.route[P.pos-1].c).t==='Jug')P.pump=Math.max(0,P.pump-1);
+ lg(S,nm(S,S.turn)+' swapped '+ids.length+' card'+(ids.length===1?'':'s')+'.');
  draw(S,P,ids.length);if(S.status!=='playing')return;
- endClimb(S);
+ spend(S);
 }
-function doGiveUp(S){if(inAct(S)&&!S.skipTurn)fallNow(S,nm(S,S.turn)+' couldn’t match the hold and fell.')}
+function doGiveUp(S){if(S.phase==='act'&&!S.skipTurn&&targets(S).length)fallNow(S,nm(S,S.turn)+' couldn’t match the hold and fell.')}
+function whipTo(S){const P=S.players[S.turn],L=S.lanes[P.lane];for(let i=P.pos-1;i>=0;i--){if(L[i]&&L[i].up&&card(L[i].c).t==='Jug')return i+1}return 0}
 function doWhip(S){
  const P=S.players[S.turn];if(S.phase!=='fall')return;
- let to=0;for(let i=P.pos-1;i>=0;i--){if(S.route[i].up&&card(S.route[i].c).t==='Jug'){to=i+1;break}}
- P.pos=to;P.pump=5;P.skip=true;lg(S,nm(S,S.turn)+' took the whip and hangs on '+(to?'hold '+to:'the ground')+'.');
- endClimb(S);
+ const to=whipTo(S);P.pos=to;P.skip=true;lg(S,nm(S,S.turn)+' took the whip and hangs on '+(to?holdName(S,P.lane,to-1):'the ground')+'.');
+ endTurn(S);
 }
 function doLower(S){
  const P=S.players[S.turn];if(S.phase!=='fall')return;
- P.high=Math.max(P.high,P.pos);P.pos=0;P.pump=0;draw(S,P,3);
- lg(S,nm(S,S.turn)+' lowered off with a highpoint of '+P.high+'.');
- if(S.status==='playing')endClimb(S);
+ P.high=Math.max(P.high,P.pos);P.pos=0;draw(S,P,3);
+ lg(S,nm(S,S.turn)+' lowered off to the ground.');
+ if(S.status==='playing')endTurn(S);
 }
 function doDiscard(S,id){
  const P=S.players[S.turn];if(S.phase!=='discard'||!take(P,id))return;
  S.discard.push(id);if(P.hand.length<=MAXH)nextTurn(S);
 }
 function resetHolds(S){
- const out=[];for(let i=0;i<Math.min(S.route.length,tp(S)-1);i++){
-  if(!S.route[i].up)continue;
-  if(S.players.some((p,j)=>j!==S.turn&&p.pos<=i))out.push(i);
- }return out;
+ const out=[];
+ S.lanes.forEach((L,l)=>{for(let i=0;i<Math.min(L.length,tp(S)-1);i++){
+  if(!L[i].up)continue;
+  if(S.players.some((p,j)=>j!==S.turn&&(p.pos===0||(p.lane===l&&p.pos<=i))))out.push({l,i});
+ }});return out;
 }
-function doReset(S,i,rep,d){
- const P=S.players[S.turn];if(!inAct(S)||S.resetUsed||S.committed||!resetHolds(S).includes(i))return;
- const ids=[rep,...d];if(new Set(ids).size!==3||!ids.every(x=>P.hand.includes(x))||cruxBad(S,i,rep))return;
- ids.forEach(x=>take(P,x));S.discard.push(S.route[i].c,...d);
- S.route[i]={c:rep,up:true,by:S.turn};S.resetUsed=true;S.lastSet=i;
- const c=card(rep);lg(S,nm(S,S.turn)+' reset hold '+(i+1)+' to '+c.t+' '+c.d+'.');
- if(one(S))endClimb(S);
+function doReset(S,l,i,rep,d){
+ const P=S.players[S.turn];if(S.phase!=='act'||S.resetUsed||S.commit||!resetHolds(S).some(t=>t.l===l&&t.i===i))return;
+ const ids=[rep,...(d||[])];if(new Set(ids).size!==3||!ids.every(x=>P.hand.includes(x))||cruxHit(S,l,i,rep))return;
+ ids.forEach(x=>take(P,x));S.discard.push(S.lanes[l][i].c,...d);
+ S.lanes[l][i]={c:rep,up:true,by:S.turn};S.resetUsed=true;S.lastSet={l,i};
+ const c=card(rep);lg(S,nm(S,S.turn)+' reset '+holdName(S,l,i)+' to '+c.t+' '+c.d+'.');
+ spend(S);
 }
 
 /* ---------- state plumbing ---------- */
@@ -335,7 +368,7 @@ function tx(mut){
   S.rev=((cur&&cur.rev)||0)+1;return{json:JSON.stringify(S),rev:S.rev,at:Date.now()};
  },(err,ok)=>{if(err)flash('Could not save that move. Check your connection.');else if(!ok)flash('The table changed. Try that again.')},false);
 }
-function commit(S){const exp=G?G.rev||0:0;sel=null;rest=null;tx(cur=>((cur.rev||0)===exp?S:false))}
+function commit(S){const exp=G?G.rev||0:0;sel=null;rest=null;tgtSel=null;tx(cur=>((cur.rev||0)===exp?S:false))}
 function act(fn,...a){if(!G)return;const S=clone(G);fn(S,...a);commit(S)}
 const meIdx=()=>!G?-1:mode==='online'?G.players.findIndex(p=>p.id===myId):G.turn;
 const myTurn=()=>G&&G.status==='playing'&&meIdx()===G.turn&&(mode==='online'||seen===key());
@@ -345,61 +378,58 @@ const key=()=>G?G.turn+'-'+G.turnNo:'';
 const ICON={Jug:'<path d="M4 7 Q20 31 36 7 L29 7 Q20 20 11 7 Z"/>',Crimp:'<rect x="3" y="11" width="34" height="9" rx="2.5"/>',Sloper:'<path d="M3 25 Q20 1 37 25 Z"/>',Pinch:'<rect x="13" y="2" width="14" height="26" rx="5"/>',Pocket:'<path fill-rule="evenodd" d="M20 3a12 12 0 1 1 0 24a12 12 0 1 1 0-24zM20 10a5 5 0 1 0 0 10a5 5 0 1 0 0-10z"/>',Sidepull:'<path d="M13 2 Q30 15 13 28 L21 28 Q36 15 21 2 Z"/>',Undercling:'<path d="M4 25 Q20 -1 36 25 L29 25 Q20 11 11 25 Z"/>'};
 const icon=(t,w)=>`<svg width="${w}" height="${Math.round(w*.75)}" viewBox="0 0 40 30" aria-hidden="true"><g fill="${COL[t]}" stroke="#1E2124" stroke-width="2.2" stroke-linejoin="round">${ICON[t]}</g></svg>`;
 const pips=d=>`<span class="pips">${[1,2,3,4].map(k=>`<i class="${k<=d?'on':''}"></i>`).join('')}</span>`;
-function holdTile(h,i,cls,label){
+function holdTile(S,h,l,i,cls,label){
  if(!h)return`<div class="hold none${cls}">${label||''}</div>`;
  const c=card(h.c);
- if(!h.up){const mine=mode==='online'&&G.players[h.by]?.id===myId;return`<div class="hold down${cls}" data-i="${i}"><span class="q">?</span><span class="ht">${mine?esc('You set: '+c.t+' '+c.d):'Face down'}</span></div>`}
- return`<div class="hold${cls}" data-i="${i}" aria-label="${c.t}, difficulty ${c.d}">${icon(c.t,30)}<span class="ht">${c.t.toUpperCase()}</span><span class="hd">${c.d}${pips(c.d)}</span></div>`;
+ if(!h.up){const mine=mode==='online'&&S.players[h.by]?.id===myId;return`<div class="hold down${cls}" data-l="${l}" data-i="${i}"><span class="q">?</span><span class="ht">${mine?esc('Yours: '+c.t+' '+c.d):'Face down'}</span></div>`}
+ return`<div class="hold${cls}" data-l="${l}" data-i="${i}" aria-label="${c.t}, difficulty ${c.d}">${icon(c.t,26)}<span class="ht">${c.t.toUpperCase()}</span><span class="hd">${c.d}${pips(c.d)}</span></div>`;
 }
 function wallView(){
- const P=G.players[G.turn],pick=rm?.step==='hold'?resetHolds(G):[];let rows='';
- const TOP=tp(G);
- for(let i=TOP-1;i>=0;i--){
-  const h=G.route[i],isNext=G.status==='playing'&&P.pos===i&&G.phase!=='set';
-  const fresh=i===G.lastSet;
-  const cls=(isNext?' next':'')+(pick.includes(i)?' pick':'')+(fresh?' fresh':'');
-  const label=i===G.route.length?(G.phase==='set'&&G.status==='playing'?'Next hold goes here':'Not set yet'):'';
-  const pw=G.players.map((p,j)=>p.pos===i+1?`<span class="pawn${j===G.turn&&G.status==='playing'?' cur':''}" style="background:${PC[j]}" title="${esc(nm(G,j))}">${esc(initials(nm(G,j)))}</span>`:'').join('');
-  const hp=G.players.map((p,j)=>p.high===i+1&&p.high>p.pos?`<span class="hp" style="border-color:${PC[j]};color:${PC[j]}">HP ${esc(initials(nm(G,j)))}</span>`:'').join('');
-  const tag=(i===TOP-1?'<span class="fintag">FINISH</span>':'')+(isNext&&h?`<span class="nexttag">\u2190 ${esc(nm(G,G.turn))}\u2019s next hold</span>`:'')+(fresh&&!isNext?'<span class="freshtag">\u2190 just played</span>':'');
-  let tile=holdTile(h,i,cls,label);if(pick.includes(i))tile=tile.replace('<div class="hold','<div data-act="rhold" class="hold');
-  rows+=`<div class="slot${i===TOP-1?' fin':''}"><span class="n">${i+1}</span>${tile}<span class="pawns">${pw}${hp}${tag}</span></div>`;
+ const S=G,H=tp(S),NL=nLanes(S),mine=myTurn()&&S.phase==='act'&&!rm&&!rest;
+ const tg=mine?targets(S):[],pick=rm&&rm.step==='hold'?resetHolds(S):[];
+ const chosen=S.commit||tgtSel;
+ const pawnAt=(l,h)=>S.players.map((p,j)=>p.pos===h&&h>0&&p.lane===l?`<span class="pawn${j===S.turn&&S.status==='playing'?' cur':''}" style="background:${PC[j]}" title="${esc(nm(S,j))}">${esc(initials(nm(S,j)))}</span>`:'').join('');
+ let head=`<div class="wrow whead" style="--nl:${NL}"><span></span>${S.lanes.map((_,l)=>`<span class="lhead">${NL>1?'Route '+LN[l]:'The tower'}</span>`).join('')}</div>`;
+ let rows='';
+ for(let i=H-1;i>=0;i--){
+  rows+=`<div class="wrow${i===H-1?' fin':''}" style="--nl:${NL}"><span class="n">${i+1}</span>`;
+  S.lanes.forEach((L,l)=>{
+   const h=L[i],isT=tg.some(t=>t.l===l&&t.i===i),isC=chosen&&chosen.l===l&&chosen.i===i,isP=pick.some(t=>t.l===l&&t.i===i);
+   const fresh=S.lastSet&&S.lastSet.l===l&&S.lastSet.i===i;
+   const cls=(isT?' next':'')+(isC?' chosen':'')+(isP?' pick':'')+(fresh?' fresh':'');
+   let tile=holdTile(S,h,l,i,cls,i===L.length?'next hold':'');
+   if(isP)tile=tile.replace('<div class="hold','<div data-act="rhold" class="hold');
+   else if(isT&&h)tile=tile.replace('<div class="hold',`<div data-act="${h.up?'tgt':'reach'}" role="button" tabindex="0" class="hold`);
+   rows+=`<div class="cell">${tile}<span class="cpawns">${pawnAt(l,i+1)}</span></div>`;
+  });
+  rows+=`</div>`;
  }
- const gp=G.players.map((p,j)=>p.pos===0?`<span class="pawn${j===G.turn&&G.status==='playing'?' cur':''}" style="background:${PC[j]}">${esc(initials(nm(G,j)))}</span>`:'').join('');
- return`<div class="wall tower"><h3>The tower</h3><p class="sub">${G.route.length} of ${TOP} holds played. Climb from the ground to the finish.</p>${rows}<div class="slot ground"><span class="n">0</span><span style="font:600 12px Inter;color:#A8A49B">Ground</span><span class="pawns">${gp}</span></div><div class="base"></div></div>`;
+ const gp=S.players.map((p,j)=>p.pos===0?`<span class="pawn${j===S.turn&&S.status==='playing'?' cur':''}" style="background:${PC[j]}">${esc(initials(nm(S,j)))}</span>`:'').join('');
+ const hp=S.players.map((p,j)=>p.high>p.pos?`<span class="hp" style="border-color:${PC[j]};color:${PC[j]}">${esc(initials(nm(S,j)))} best: ${p.high}</span>`:'').join('');
+ return`<div class="wall tower lanes-${NL}"><h3>${NL>1?'The wall':'The tower'}</h3><p class="sub">${NL>1?NL+' routes, '+H+' holds each. Climb up, or move sideways to a hold at the same height on the next route. Top any route to win.':'Climb from the ground to hold '+H+' to win.'}</p><div class="finline"><span class="fintag">FINISH: HOLD ${H}</span></div>${head}${rows}<div class="ground"><span style="font:600 12px Inter;color:#A8A49B">Ground</span><span class="pawns">${gp}</span>${hp?`<span class="pawns">${hp}</span>`:''}</div><div class="base"></div></div>`;
 }
-function playersView(){
- return`<div class="players">${G.players.map((p,j)=>{
-  const segs=[...Array(10)].map((_,k)=>`<i class="${k<p.pump?(p.pump>=8?'h':'f'):''}"></i>`).join('');
-  const you=mode==='online'&&p.id===myId?' (you)':'';
-  return`<div class="pl${G.turn===j&&G.status==='playing'?' on':''}"><b><span class="dot" style="background:${PC[j]}"></span>${esc(nm(G,j))}${you}</b>
-  <div class="meta"><span>Hold ${p.pos}/${tp(G)}</span>${basic(G)?'':`<span>Pump ${p.pump}/10</span>`}<span>${p.hand.length} cards</span>${p.skip?'<span>Recovering</span>':''}${p.high>p.pos?'<span>HP '+p.high+'</span>':''}</div>
-  ${basic(G)?'':`<div class="pump" aria-label="Pump ${p.pump} of 10">${segs}</div>`}</div>`}).join('')}</div>`;
+function chosenHold(){
+ const S=G;if(S.commit)return S.commit;if(tgtSel&&isTarget(S,tgtSel.l,tgtSel.i)&&S.lanes[tgtSel.l][tgtSel.i].up)return tgtSel;
+ const up=targets(S).filter(t=>S.lanes[t.l][t.i].up);return up.length===1?up[0]:null;
 }
 function fitFor(id){
- if(!myTurn()||rm||rest)return null;
- const P=G.players[G.turn],c=card(id),m=M[c.m];
- const setFit=()=>cruxBad(G,G.route.length,id)?{k:'bad',t:'Crux rule: can\u2019t set here'}:{k:'set',t:'Sets as hold '+(G.route.length+1)};
- if(G.phase==='set')return setFit();
- const h=G.route[P.pos];
- if(G.phase==='act'){if(mustSet(G))return setFit();if(G.skipTurn||!h||!h.up)return G.route.length<tp(G)&&!G.committed?setFit():null}
- else if(G.phase!=='climb'||G.skipTurn)return null;
- if(!h||!h.up)return null;
- if(m.k==='free')return basic(G)&&!m.draw?{k:'bad',soft:1,t:'Set it as a hold'}:{k:'ok',t:basic(G)?'Free: draw a card':'Free: play any time'};
- if(m.k==='dyno'){const w=dynoCheck(G);return w?{k:'bad',t:'Can\u2019t dyno here'}:{k:'gamble',t:'Dyno: roll 3+'}}
- const inf=moveInfo(c,card(h.c),P,G.opts);
- const canSet=G.phase==='act'&&!G.committed&&G.route.length<tp(G)&&!cruxBad(G,G.route.length,id);
- if(!inf.ok)return canSet?{k:'bad',soft:1,t:'Can\u2019t climb with it \u00b7 can set'}:{k:'bad',t:'Doesn\u2019t fit'};
- if(basic(G))return inf.need>2?{k:'gamble',t:'Go for it: roll '+inf.need+'+'}:{k:'ok',t:inf.need?'Fits, miss on 1':'Fits'};
- const cost=inf.cost>=0?'+'+inf.cost:''+inf.cost;
- return inf.need>2?{k:'gamble',t:'Go for it: roll '+inf.need+'+ \u00b7 pump '+cost}:{k:'ok',t:(inf.need?'Fits, miss on 1':'Fits')+' \u00b7 pump '+cost};
+ if(!myTurn()||rm||rest||G.phase!=='act')return null;
+ const S=G,c=card(id),m=M[c.m];
+ const setFit=()=>canSetAny(S,id)?{k:'set',t:'Can set as a hold'}:{k:'bad',t:'Crux rule: can’t set'};
+ if(mustSet(S))return setFit();
+ const ch=chosenHold();
+ if(m.k==='free')return m.draw?{k:'ok',t:'Free: draw a card'}:{k:'bad',soft:1,t:'Set it as a hold'};
+ if(m.k==='dyno')return dynoLanes(S).length?{k:'gamble',t:'Dyno: roll 3+'}:{k:'bad',soft:1,t:'Can’t dyno now'};
+ if(!ch||S.skipTurn)return S.commit?null:setFit();
+ const inf=moveInfo(c,card(S.lanes[ch.l][ch.i].c));
+ if(!inf.ok)return !S.commit&&canSetAny(S,id)?{k:'bad',soft:1,t:'Can’t climb it · can set'}:{k:'bad',t:'Doesn’t fit'};
+ return inf.need>2?{k:'gamble',t:'Go for it: roll '+inf.need+'+'}:{k:'ok',t:inf.need?'Fits, miss on 1':'Fits'};
 }
 function cardView(id,extra,ph){
  const c=card(id),m=M[c.m],f=fitFor(id);
- const B=basic(G);
- const pw=m.k==='dyno'?'<span class="pw sp">ROLL 3+</span>':m.k==='free'?`<span class="pw sp">${B&&!m.draw?'HOLD ONLY':'FREE'}</span>`:`<span class="pw">${c.p}</span>`;
+ const pw=m.k==='dyno'?'<span class="pw sp">ROLL 3+</span>':m.k==='free'?`<span class="pw sp">${m.draw?'FREE':'HOLD ONLY'}</span>`:`<span class="pw">${c.p}</span>`;
  const chips=m.k?'':m.w==='any'?'<span style="background:#5A574F">Any hold</span>':m.w.map(t=>`<span style="background:${COL[t]}">${t}</span>`).join('');
- const ef=B?(m.k==='dyno'?'Skip the next 2 holds. Roll 3+ or you fall.':m.k==='free'?(m.draw?'Free: draw a card.':'No pump in this mode. Set it as a hold.'):[m.dp?'Roll: miss on a 1':'','Go for it: 1 harder on a 4+'].filter(Boolean).join(' \u00b7 ')):m.k==='dyno'?'Skip the next 2 holds for 3 pump. Miss and you fall.':m.k==='free'?(c.m==='Shake Out'?'Lower your pump by 3.':'Lower your pump by 1 and draw a card.'):[m.pump<0?'\u22121 pump':m.pump>0?'+1 pump':'',m.dp?'Roll: miss on a 1':'','Go for it: 1 harder on a 4+'].filter(Boolean).join(' \u00b7 ');
+ const ef=m.k==='dyno'?'Skip the next 2 holds. Roll 3+ or you fall.':m.k==='free'?(m.draw?'Free: draw a card.':'Set it as a hold.'):[m.dp?'Roll: miss on a 1':'','Go for it: 1 harder on a 4+'].filter(Boolean).join(' · ');
  return`<button class="card ph-${ph}${extra}${f&&f.k==='bad'&&!f.soft?' no':''}" data-act="card" data-id="${id}" aria-label="Set side ${c.t} ${c.d}. Climb side ${c.m}${m.k?'':' power '+c.p}.">
  <div class="cs"><div class="cl" style="background:${COL[c.t]}"><span>SET</span><span>${c.t.toUpperCase()}</span></div><div class="cb">${icon(c.t,48)}<div class="cd"><b>${c.d}</b>${pips(c.d)}</div></div></div>
  <div class="cc"><span class="cl2">CLIMB</span><div class="ct"><span class="mn">${c.m}</span>${pw}</div>${chips?`<div class="chips">${chips}</div>`:''}<div class="ef">${ef}</div></div>
@@ -407,97 +437,75 @@ function cardView(id,extra,ph){
 }
 function handView(i){
  const P=G.players[i];if(!P)return'';
- const ph=myTurn()&&!rm&&!rest?(G.phase==='set'||(G.phase==='act'&&mustSet(G))?'set':G.phase==='climb'||(G.phase==='act'&&G.committed)?'climb':''):'';
- const cls=id=>rest?(rest.includes(id)?' dis':''):rm?.step==='cards'?(rm.rep===id?' rep':rm.dis.includes(id)?' dis':''):(sel===id?' sel':'');
- const tip=G.phase==='act'&&!ph&&myTurn()?'Top half: set it as a hold. Bottom half: climb with it. The strip shows if it fits the next hold.':ph==='set'?'You\u2019re setting: look at the top half of each card.':ph==='climb'?'You\u2019re climbing: look at the bottom half. Green fits, yellow is a roll.':'Top half: the hold you can set. Bottom half: the move you climb with.';
- return`<div class="turn handp"><h2>${mode==='local'?esc(nm(G,i))+'\u2019s hand':'Your hand'} \u00b7 ${P.hand.length} cards</h2><p class="note">${tip}</p><div class="hand">${P.hand.map(id=>cardView(id,cls(id),ph)).join('')}</div></div>`;
+ const ph=myTurn()&&!rm&&!rest&&G.phase==='act'?(mustSet(G)?'set':G.commit?'climb':''):'';
+ const cls=id=>rest?(rest.includes(id)?' dis':''):rm&&rm.step==='cards'?(rm.rep===id?' rep':rm.dis.includes(id)?' dis':''):(sel===id?' sel':'');
+ const tip=ph==='set'?'You have to set: look at the top half of each card.':ph==='climb'?'Grab the hold: look at the bottom half. Green fits, yellow is a roll.':'Top half: set it as a hold. Bottom half: climb with it. Tap a glowing hold on the wall to check which cards fit it.';
+ return`<div class="turn handp"><h2>Your hand · ${P.hand.length} cards</h2><p class="note">${tip}</p><div class="hand">${P.hand.map(id=>cardView(id,cls(id),ph)).join('')}</div></div>`;
 }
-const helpView=()=>basic(G)?`<details class="help" open><summary>How a turn works</summary><ol><li>Each turn, do <b>one</b> thing: <b>set</b> a hold on top of the route, <b>climb</b> one hold, <b>swap</b> up to 3 cards, or <b>reset</b> a hold above an opponent.</li><li><b>Climb:</b> flip the next hold if it's face down, then grab it with a move whose colored chips include that hold type and whose power is at least the hold's number. One power short? Go for it and roll 4+. Miss a roll and you fall.</li><li><b>Falling:</b> take the whip (drop to the nearest Jug and skip your next climb) or lower off (back to the ground, draw 3). If there's no hold above you, you must set. You draw 1 card at the end of every turn. First to the finish wins. If the deck runs out a second time, the highest climber wins.</li></ol></details>`:one(G)?`<details class="help"><summary>How a turn works</summary><ol><li>Each turn, do <b>one</b> thing: <b>set</b> a hold on top of the route, <b>climb</b> one hold, or <b>rest</b>.</li><li><b>Climb:</b> flip the next hold if it's face down, then grab it with a move that fits its type and has enough power. One power short? Go for it and roll 4+. The hold's difficulty goes on your pump. Over 10 and you fall.</li><li><b>Rest:</b> lower your pump by 3. If there's no hold above you, you must set. Free cards don't use your turn. You draw 1 card at the end of every turn.</li></ol></details>`:`<details class="help"><summary>How a turn works</summary><ol><li><b>Set:</b> pick a card and put its top half (the hold) face down on top of the route.</li><li><b>Climb:</b> flip the next hold above you, then use a card's bottom half (the move) to grab it. The move must fit the hold type and have power at least equal to its difficulty. One power short? Go for it and roll 4+. Each hold adds its difficulty to your pump. Over 10 and you fall.</li><li><b>Draw:</b> stop whenever you like, or rest to lower your pump. You draw 2 at the end of your turn.</li></ol></details>`;
+const helpView=()=>`<details class="help"><summary>How a turn works</summary><ol><li>Each turn you get <b>2 actions</b>, in any mix: <b>set</b> a hold on top of a route, <b>climb</b> one hold, <b>swap</b> up to 3 cards, or <b>reset</b> a hold above an opponent. Chalk Up is free.</li><li><b>Climb:</b> tap a glowing hold on the wall. That's the next hold up${nLanes(G)>1?', or the hold at your height on the route next to you':''}. If it's face down, flipping it is part of the climb. Grab it with a move whose colored chips include that hold type and whose power is at least its number. One power short? Go for it and roll 4+.</li><li><b>Falling</b> ends your turn: take the whip (drop to the nearest Jug and skip climbing next turn) or lower off (back to the ground, draw 3).</li><li>${nLanes(G)>1?'There is one route per player, minus one. ':''}If you can't climb anything, you must set. You draw 1 card at the end of your turn. First to the top wins. If the deck runs out a second time, the highest climber wins.</li></ol></details>`;
 function rollView(){
  const r=G.roll;if(!r)return'';
  return`<span class="die ${r.ok?'good':'bad'}"><b>${r.v}</b>${esc(nm(G,r.who))} · ${esc(r.what)} needed ${r.need}+ · ${r.ok?'stuck it':'fell'}</span>`;
 }
-function climbOpts(P,nx,s){
- const hc=card(nx.c);
- if(!s)return`<p class="note">To climb, pick a move card for hold ${P.pos+1} (${hc.t} ${hc.d}).</p>`;
- const m=M[s.m];if(m.k==='free')return'';
- if(m.k==='dyno'){const w=dynoCheck(G);return w?`<p class="note">${w}</p>`:`<button class="go" data-act="dyno">Dyno: roll 3+ to pass holds ${P.pos+1} and ${P.pos+2}</button>`}
- const inf=moveInfo(s,hc,P,G.opts);if(!inf.ok)return`<p class="note">${esc(inf.why)}</p>`;
- const after=Math.max(0,P.pump+inf.cost);
- if(basic(G))return`<button class="go" data-act="move">${inf.gfi?'Go for it with':'Climb with'} ${s.m}${inf.need?' (roll '+inf.need+'+)':''}</button>`;
- return`<button class="go" data-act="move">Climb with ${s.m}${inf.need?' (roll '+inf.need+'+)':''} \u00b7 pump ${P.pump}\u2192${after}${after>10?' (you\u2019ll pump out)':''}</button>`;
+function setButtons(s,ms){
+ const S=G;if(!s)return`<p class="note">To set, pick a card.</p>`;
+ return S.lanes.map((L,l)=>{if(!laneOpen(S,l))return'';
+  const bad=cruxBad(S,l,L.length,sel);
+  return bad?`<span class="note">Crux rule: no 4 on top of a 4${nLanes(S)>1?' on route '+LN[l]:''}.</span>`:`<button class="${ms?'go':''}" data-act="set" data-l="${l}">Set ${s.t} ${s.d} as ${holdName(S,l,L.length)}</button>`}).join('');
 }
-const freeOpt=s=>s&&M[s.m].k==='free'&&(!basic(G)||M[s.m].draw)?`<button data-act="free">Play ${s.m} (free)</button>`:'';
 function turnView(){
- const P=G.players[G.turn],who=esc(nm(G,G.turn));
+ const S=G,P=S.players[S.turn],who=esc(nm(S,S.turn));
  if(!myTurn()){
-  const what={act:'is taking their turn',set:'is setting a hold',climb:'is climbing',fall:'fell and is choosing how to recover',discard:'is discarding down to 7'}[G.phase];
+  const what={act:'is taking their turn',fall:'fell and is choosing how to recover',discard:'is discarding down to 7'}[S.phase]||'is playing';
   return`<div class="turn"><h2>${who} ${what}</h2>${rollView()}<p class="note">${mode==='online'&&meIdx()<0?'You are watching. Seats are taken.':'Your hand stays here so you can plan.'}</p></div>`;
  }
  let h='',a='';const s=sel!=null?card(sel):null;
- if(G.phase==='set'){
-  h=`<h2>Set a hold</h2><p>Pick a card. Its hold goes face down on top of the route as hold ${G.route.length+1}.</p>`;
-  const bad=sel!=null&&cruxBad(G,G.route.length,sel);
-  a=bad?`<p class="note">Crux rule: you can't set a difficulty 4 right above another 4.</p>`:`<button class="go" data-act="set" ${sel==null?'disabled':''}>${s?'Set '+s.t+' '+s.d+' face down':'Pick a card first'}</button>`;
-  if(G.opts&&G.opts.crux)h+=`<p class="note">Crux rule is on: no two difficulty 4 holds in a row${P.hand.every(x=>cruxHit(G,G.route.length,x))?'. You have nothing else to set, so it\u2019s waived this turn':''}.</p>`;
- }else if(G.phase==='fall'){
-  let to=0;for(let i=P.pos-1;i>=0;i--){if(G.route[i].up&&card(G.route[i].c).t==='Jug'){to=i+1;break}}
-  h=`<h2>You fell</h2>${rollView()}<p>Pick how you recover.</p>`;
-  a=basic(G)?`<button data-act="whip">Take the whip: drop to ${to?'hold '+to:'the ground'}, skip your next climb</button><button class="go" data-act="lower">Lower off: back to the ground, draw 3 cards</button>`:`<button data-act="whip">Take the whip: drop to ${to?'hold '+to:'the ground'}, pump 5, skip next climb</button><button class="go" data-act="lower">Lower off: back to the ground, pump 0, draw 3, cheaper holds up to ${Math.max(P.high,P.pos)}</button>`;
- }else if(G.phase==='discard'){
+ if(S.phase==='fall'){
+  const to=whipTo(S);
+  h=`<h2>You fell</h2>${rollView()}<p>Pick how you recover. Falling ends your turn.</p>`;
+  a=`<button data-act="whip">Take the whip: drop to ${to?holdName(S,P.lane,to-1):'the ground'}, no climbing next turn</button><button class="go" data-act="lower">Lower off: back to the ground, draw 3 cards</button>`;
+ }else if(S.phase==='discard'){
   h=`<h2>Discard down to ${MAXH}</h2><p>${P.hand.length-MAXH} to go. Pick a card to throw away.</p>`;
   a=`<button class="go" data-act="discard" ${sel==null?'disabled':''}>Discard${s?' '+s.m+' / '+s.t:''}</button>`;
  }else if(rest){
-  h=basic(G)?`<h2>Swap cards</h2><p>Tap up to 3 cards to trade for new ones.</p>`:`<h2>Rest</h2><p>Your pump drops by 3. Tap up to 3 cards to swap for new ones, or swap none.</p>`;
-  a=`<button class="go" data-act="restdo">${basic(G)?'Swap '+rest.length+' card'+(rest.length===1?'':'s'):'Rest'+(rest.length?' and swap '+rest.length:'')}</button><button class="alt" data-act="restcancel">Cancel</button>`;
+  h=`<h2>Swap cards</h2><p>Tap up to 3 cards to trade for new ones. This uses an action.</p>`;
+  a=`<button class="go" data-act="restdo">Swap ${rest.length} card${rest.length===1?'':'s'}</button><button class="alt" data-act="restcancel">Cancel</button>`;
  }else if(rm){
-  if(rm.step==='hold'){h=`<h2>Reset a hold</h2><p>Tap a face-up hold that sits above an opponent. It costs 2 cards plus the replacement.</p>`}
-  else{h=`<h2>Reset hold ${rm.i+1}</h2><p>Tap the card whose hold replaces it (green), then 2 cards to discard (red).</p>`;
+  if(rm.step==='hold')h=`<h2>Reset a hold</h2><p>Tap a face-up hold that sits above an opponent (dashed yellow). It costs 2 cards plus the replacement, and uses an action.</p>`;
+  else{h=`<h2>Reset ${holdName(S,rm.l,rm.i)}</h2><p>Tap the card whose hold replaces it (green), then 2 cards to discard (red).</p>`;
    a=`<button class="go" data-act="rdo" ${rm.rep==null||rm.dis.length<2?'disabled':''}>Confirm reset</button>`}
   a+=`<button class="alt" data-act="rcancel">Cancel</button>`;
- }else if(G.phase==='act'){
-  const nx=G.route[P.pos],full=G.route.length>=tp(G),ms=mustSet(G),cyc=G.opts&&G.opts.cycle;
-  if(G.committed){
-   const hc=card(nx.c);h=`<h2>Finish your climb</h2>${rollView()}<p>You flipped hold ${P.pos+1}: ${hc.t} ${hc.d}. Grab it with a move, or end your turn hanging where you are.</p>`;
-   a+=climbOpts(P,nx,s)+freeOpt(s)+`<button class="alt" data-act="stop">End turn without grabbing</button><button class="alt" data-act="giveup">I can't match it (fall)</button>`;
-  }else{
-   h=`<h2>Pick one action</h2>${rollView()}<p>${ms?'There\u2019s no hold above you, so you have to set one this turn.':G.skipTurn?'You took the whip last turn, so you can set or rest, but not climb.':(basic(G)?'Set a hold, climb one hold, or swap cards. Chalk Up is free.':'Set a hold, climb one hold, or rest. Free cards don\u2019t use your action.')}</p>`;
-   if(!full){const bad=sel!=null&&cruxBad(G,G.route.length,sel);
-    a+=bad?`<p class="note">Crux rule: you can't set a difficulty 4 right above another 4.</p>`:`<button class="${ms?'go':''}" data-act="set" ${sel==null?'disabled':''}>${s?'Set '+s.t+' '+s.d+' as hold '+(G.route.length+1):'Set: pick a card'}</button>`}
-   if(!ms&&!G.skipTurn&&nx){a+=nx.up?climbOpts(P,nx,s):`<button class="go" data-act="reach">Climb: flip hold ${P.pos+1}</button>`}
-   a+=freeOpt(s);
-   if(!ms)a+=basic(G)?`<button class="alt" data-act="${cyc?'rest':'stop'}">${cyc?'Swap up to 3 cards':'Pass'}</button>`:`<button class="alt" data-act="${cyc?'rest':'stop'}">Rest: \u22123 pump${cyc?', swap up to 3':''}</button>`;
-   if(!G.resetUsed&&P.hand.length>=3&&resetHolds(G).length)a+=`<button class="alt" data-act="reset">Reset a hold (uses your turn)</button>`;
-  }
- }else if(G.skipTurn){
-  h=`<h2>Recovering</h2><p>You took the whip last turn, so no climbing this turn.</p>`;a=`<button class="go" data-act="stop">End turn</button>`;
  }else{
-  const nx=G.route[P.pos];
-  if(!nx){h=`<h2>Nothing above you yet</h2><p>The next hold hasn't been set. End your turn.</p>`}
-  else if(!nx.up){h=`<h2>Hold ${P.pos+1} is face down</h2><p>Reach for it to flip it, then pick a move.</p>`;a=`<button class="go" data-act="reach">Reach for hold ${P.pos+1}</button>`}
-  else{
-   const hc=card(nx.c);h=`<h2>Next: hold ${P.pos+1}, ${hc.t} ${hc.d}</h2>${rollView()}`;
-   if(s){const m=M[s.m];
-    if(m.k==='free')a+=`<button class="go" data-act="free">Play ${s.m}</button>`;
-    else if(m.k==='dyno'){const w=dynoCheck(G);a+=w?`<p class="note">${w}</p>`:`<button class="go" data-act="dyno">Dyno: roll 3+ to pass holds ${P.pos+1} and ${P.pos+2}</button>`}
-    else{const inf=moveInfo(s,hc,P,G.opts);
-     if(!inf.ok)a+=`<p class="note">${esc(inf.why)}</p>`;
-     else{const after=Math.max(0,P.pump+inf.cost);a+=`<button class="go" data-act="move">${inf.gfi?'Go for it with ':'Use '}${s.m}${inf.offt?' off-type':''}${inf.need?' (roll '+inf.need+'+)':''} · pump ${P.pump}→${after}${after>10?' (you’ll pump out)':''}${inf.beta?' · beta':''}</button>`}}
-   }else a+=`<p class="note">Pick a move card that fits a ${hc.t}${hc.t==='Jug'?' (any move works)':''} with power ${hc.d}+, or ${hc.d-1} to Go for it.${G.opts&&G.opts.off?' Moves that don\u2019t fit count as 1 less power.':''}</p>`;
+  const ms=mustSet(S),tg=targets(S),ch=chosenHold();
+  if(S.commit){
+   const hc=card(S.lanes[S.commit.l][S.commit.i].c);
+   h=`<h2>Grab ${holdName(S,S.commit.l,S.commit.i)}: ${hc.t} ${hc.d}</h2>${rollView()}<p>Pick a move card to grab it, or hang on without grabbing (uses the action).</p>`;
+   if(s&&!M[s.m].k){const inf=moveInfo(s,hc);a+=inf.ok?`<button class="go" data-act="move">${inf.gfi?'Go for it with':'Climb with'} ${s.m}${inf.need?' (roll '+inf.need+'+)':''}</button>`:`<p class="note">${esc(inf.why)}</p>`}
+   a+=`<button class="alt" data-act="stop">Hang on without grabbing</button><button class="alt" data-act="giveup">I can't match it (fall)</button>`;
+  }else{
+   h=`<h2>${S.left} action${S.left===1?'':'s'} left</h2>${rollView()}<p>${ms?'You can’t reach any hold, so you have to set one.':S.skipTurn?'You took the whip last turn, so no climbing this turn. You can set, swap or reset.':'Tap a glowing hold on the wall to climb it, or pick a card to set.'}</p>`;
+   if(!ms&&!S.skipTurn){
+    if(ch){const hc=card(S.lanes[ch.l][ch.i].c);
+     if(s&&!M[s.m].k){const inf=moveInfo(s,hc);a+=inf.ok?`<button class="go" data-act="move">${inf.gfi?'Go for it with':'Climb'} ${holdName(S,ch.l,ch.i)} (${hc.t} ${hc.d}) with ${s.m}${inf.need?', roll '+inf.need+'+':''}</button>`:`<p class="note">${esc(s.m)} can't grab ${holdName(S,ch.l,ch.i)}: ${esc(inf.why)}</p>`}
+     else if(!s)a+=`<p class="note">Selected: ${holdName(S,ch.l,ch.i)} (${hc.t} ${hc.d}). Pick a move card to climb it.</p>`;}
+    tg.filter(t=>!S.lanes[t.l][t.i].up).forEach(t=>{a+=`<button class="go" data-act="reach" data-l="${t.l}" data-i="${t.i}">Climb: flip ${holdName(S,t.l,t.i)}</button>`});
+    if(s&&M[s.m].k==='dyno')dynoLanes(S).forEach(l=>{a+=`<button class="go" data-act="dyno" data-l="${l}">Dyno${nLanes(S)>1?' up route '+LN[l]:''}: roll 3+ to skip 2 holds</button>`});
+   }
+   if(anyOpen(S))a+=setButtons(s,ms);
+   if(s&&M[s.m].k==='free'&&M[s.m].draw)a+=`<button data-act="free">Play ${s.m} (free)</button>`;
+   if(!ms){a+=`<button class="alt" data-act="rest">Swap up to 3 cards</button>`;
+    if(!S.resetUsed&&P.hand.length>=3&&resetHolds(S).length)a+=`<button class="alt" data-act="reset">Reset a hold</button>`;
+    a+=`<button class="alt" data-act="pass">End turn${S.left>1?' (skip '+S.left+' actions)':S.left===1?' (skip last action)':''}</button>`;}
   }
-  a+=G.climbed?`<button class="alt" data-act="stop">Stop and end turn</button>`:`<button class="alt" data-act="${G.opts&&G.opts.cycle?'rest':'stop'}">Rest: skip climbing, −3 pump${G.opts&&G.opts.cycle?', swap up to 3':''}</button>`;
-  if(nx&&nx.up)a+=`<button class="alt" data-act="giveup">I can't match it (fall)</button>`;
-  if(!G.resetUsed&&P.hand.length>=3&&resetHolds(G).length)a+=`<button class="alt" data-act="reset">Reset a hold</button>`;
  }
- const st=G.phase==='set'?1:G.phase==='discard'?3:2;
- const steps=one(G)?`<div class="steps"><span class="on">One action per turn</span></div>`:`<div class="steps">${['Set','Climb','Draw'].map((x,k)=>`<span class="${k+1===st?'on':''}">${k+1}. ${x}</span>`).join('')}</div>`;
+ const steps=S.phase==='act'?`<div class="steps">${[...Array(S.opts.acts||2)].map((_,k)=>`<span class="${k<(S.opts.acts||2)-S.left?'':'on'}">Action ${k+1}</span>`).join('')}</div>`:'';
  return`<div class="turn">${steps}${h}<div class="acts">${a}</div></div>`;
 }
 function seatView(j,me){
  const p=G.players[j],on=G.turn===j&&G.status==='playing';
  const you=(mode==='online'&&p.id===myId)?' (you)':'';
  const doing=on?({act:'Taking their turn',set:'Setting a hold',climb:'Climbing',fall:'Fell, choosing how to recover',discard:'Discarding'}[G.phase]||''):'';
- const tags=[`Hold ${p.pos}/${tp(G)}`,basic(G)?'':`Pump ${p.pump}/10`,p.skip?'Recovering':'',p.high>p.pos?'HP '+p.high:''].filter(Boolean).map(t=>`<span>${t}</span>`).join('');
+ const tags=[`Hold ${p.pos}/${tp(G)}`+(nLanes(G)>1&&p.pos>0?' \u00b7 Route '+LN[p.lane]:''),p.skip?'Recovering':'',p.high>p.pos?'Best '+p.high:''].filter(Boolean).map(t=>`<span>${t}</span>`).join('');
  const backs=me?'':`<div class="backs" aria-label="${p.hand.length} cards">${p.hand.map(()=>'<i></i>').join('')}</div>`;
  return`<div class="seat${on?' on':''}"><b><span class="pawn" style="background:${PC[j]};width:24px;height:24px;font-size:10px">${esc(initials(nm(G,j)))}</span>${esc(nm(G,j))}${you}</b>${me?`<div style="display:grid;gap:4px"><div class="meta">${tags}<span>${p.hand.length} cards</span></div>${doing?`<span class="doing">${me&&myTurn()?'Your turn':doing}</span>`:''}</div>`:`<div class="meta">${tags}</div>${backs}${doing?`<span class="doing">${doing}</span>`:''}`}</div>`;
 }
@@ -507,7 +515,7 @@ function gameView(){
  const others=anchor<0?G.players.map((_,j)=>j):[...Array(n-1)].map((_,k)=>(anchor+1+k)%n);
  let top=[],L=null,Rr=null;
  if(anchor<0)top=others;else if(others.length===1)top=others;else if(others.length===2){L=others[0];Rr=others[1]}else{L=others[0];top=[others[1]];Rr=others[2]}
- const o=Object.assign({},DEF,G.opts||{}),rl=[o.top+'-hold route',o.off?'off-type moves at −1':'',o.cheap?'holds cost 1 less pump':'',o.endless?'endless deck':'',o.cycle?'swap on rest':'',o.crux?'crux rule':'',o.one?'one action per turn':'',o.basic?'no pump':''].filter(Boolean).join(' · ');
+ const rl=nLanes(G)+(nLanes(G)>1?' routes':' route')+' of '+tp(G)+' holds \u00b7 2 actions per turn \u00b7 crux rule \u00b7 game ends at the top or the second deck run-out';
  app.innerHTML=`<div class="felt">
   ${top.length?`<div class="seats-top">${top.map(j=>seatView(j,false)).join('')}</div>`:''}
   <div class="mid"><div class="side-seat l">${L!=null?seatView(L,false):''}</div>${wallView()}<div class="side-seat r">${Rr!=null?seatView(Rr,false):''}</div></div>
@@ -536,19 +544,11 @@ function lobbyView(){
  app.innerHTML=`<div class="start"><div class="box"><h2>Room ${esc(room)}</h2><p>2 to 4 climbers. Send friends the link or the code. Everyone takes a seat on their own phone, and anyone seated can start.</p><div class="row"><input readonly id="link" aria-label="Room link" value="${esc(roomLink())}"><button data-act="copy">Copy link</button></div>
  <div style="display:grid;gap:8px">${G.players.map((p,j)=>`<div class="lseat"><span class="dot" style="background:${PC[j]}"></span>${esc(p.name)}${p.id===myId?' (you)':''}</div>`).join('')||'<p class="note">No one is seated yet.</p>'}</div>
  ${seated?`<button class="alt" data-act="leave">Leave seat</button>`:full?'<p class="note">The table is full.</p>':`<div class="row"><input id="nick" placeholder="Your climber name" maxlength="20" aria-label="Your climber name" value="${esc(nick)}"><button data-act="join">Take a seat</button></div>`}
- <p class="note">Rules: 10-hold route, one action per turn (set, climb one hold, swap cards, or reset), dice and falls, no pump. First to the top wins, or the highest climber when the deck runs out a second time.</p>
+ <p class="note">Rules: one route per player, minus one (2 players: 1 tower, 3 players: 2 routes, 4 players: 3 routes). 2 actions per turn: set, climb, swap cards, or reset. Dice and falls, no pump. First to the top wins, or the highest climber when the deck runs out a second time.</p>
  <button class="go" data-act="begin" ${seated&&G.players.length>=2?'':'disabled'}>Start the climb</button></div></div>`;
  ovl.innerHTML='';
 }
-function optsView(o,can){
- o=Object.assign({},DEF,o||{});const d=can?'':'disabled';
- return`<div style="display:grid;gap:10px"><h3 style="font-size:16px">Table rules</h3>
- <div class="row"><span>Route length</span>${[10,12,15].map(n=>`<button class="${o.top===n?'go':'alt'}" data-act="opt" data-k="top" data-v="${n}" ${d}>${n} holds</button>`).join('')}</div>
- ${[['off','Moves that don\u2019t fit a hold still work at 1 less power'],['cheap','Holds cost 1 less pump'],['basic','No pump (dice, falls and resets stay)'],['one','One action per turn: set, climb one hold, or rest (draw 1 a turn)'],['cycle','Resting lets you swap up to 3 cards'],['crux','Crux rule: no two difficulty 4 holds in a row'],['endless','Reshuffle forever (only topping out wins)']].map(([k,t])=>`<label class="row" style="gap:10px"><input type="checkbox" style="width:22px;min-height:22px" data-opt="${k}" ${o[k]?'checked':''} ${d}>${t}</label>`).join('')}
- <div class="row"><button class="alt" data-act="preset" data-v="basics" ${d}>No pump</button><button class="alt" data-act="preset" data-v="big3" ${d}>Big three</button><button class="alt" data-act="preset" data-v="book" ${d}>Rulebook</button><button class="alt" data-act="preset" data-v="quick" ${d}>Quick climb</button></div>
- <p class="note">No pump: 10 holds, one action per turn, swap on rest, crux rule, game ends at the top or the second deck run-out. Big three: 12 holds, swap on rest, crux rule, one action per turn (draw 1 a turn), reshuffle forever. Rulebook: the original rules. Quick climb: 10 holds with every option on.</p></div>`;
-}
-let localOpts=Object.assign({},BASICS),localNames=[],nick='';try{nick=localStorage.getItem('sendit-nick')||''}catch(e){}
+let localNames=[],nick='';try{nick=localStorage.getItem('sendit-nick')||''}catch(e){}
 function hasSaved(){try{const s=JSON.parse(localStorage.getItem('sendit-local')||'null');return s&&s.status==='playing'}catch(e){return false}}
 function render(){
  const f=document.activeElement,fid=f&&f.id,fv=f&&f.value;
@@ -558,10 +558,8 @@ function render(){
 }
 
 /* ---------- clicks ---------- */
-document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.opt;if(!k)return;
- const o=Object.assign({},DEF,mode==='online'&&G?G.opts:localOpts);o[k]=e.target.checked;
- if(mode==='online'&&G&&G.status==='lobby'){tx(S=>{if(S.status!=='lobby')return false;S.opts=o})}else{localOpts=o;render()}});
 document.addEventListener('input',e=>{if(e.target.id==='nick')nick=e.target.value;if(e.target.id==='code')codeIn=e.target.value;const m=/^ln(\d)$/.exec(e.target.id);if(m)localNames[+m[1]]=e.target.value});
+document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t&&t.getAttribute&&t.getAttribute('role')==='button'&&t.dataset&&t.dataset.act){e.preventDefault();t.click()}});
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
  if(a==='reveal'){seen=key();return render()}
@@ -569,10 +567,6 @@ document.addEventListener('click',e=>{
  if(a==='joinroom'){const c=(codeIn||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);if(c.length<3){flash('Type the room code first.');return}location.hash=c;return}
  if(a==='leaveroom'){history.replaceState(null,'',location.pathname+location.search);openRoom('');return}
  if(a==='copy'){const v=roomLink();try{navigator.clipboard.writeText(v).then(()=>flash('Link copied. Send it to your friends.'),()=>flash('Copy this link: '+v))}catch(e){flash('Copy this link: '+v)}return}
- if(a==='opt'||a==='preset'){
-  const o=Object.assign({},DEF,mode==='online'&&G?G.opts:localOpts);
-  if(a==='opt')o.top=+b.dataset.v;else Object.assign(o,b.dataset.v==='quick'?{top:10,off:true,cheap:true,endless:true,cycle:true,crux:true,one:true}:b.dataset.v==='big3'?{...BIG3,basic:false}:b.dataset.v==='basics'?BASICS:DEF);
-  if(mode==='online'&&G&&G.status==='lobby'){return tx(S=>{if(S.status!=='lobby')return false;S.opts=o})}localOpts=o;return render()}
  if(!G)return;
  if(a==='join'){const n=(nick||'').trim().slice(0,20)||'Climber';try{localStorage.setItem('sendit-nick',n)}catch(e){}
   return tx(S=>{if(S.status!=='lobby'||S.players.some(p=>p.id===myId)||S.players.length>=4)return false;S.players.push({id:myId,name:n})})}
@@ -586,20 +580,22 @@ document.addEventListener('click',e=>{
   if(rest){if(rest.includes(id))rest=rest.filter(x=>x!==id);else if(rest.length<3)rest.push(id);return render()}
   if(rm?.step==='cards'){if(rm.rep===id)rm.rep=null;else if(rm.dis.includes(id))rm.dis=rm.dis.filter(x=>x!==id);else if(rm.rep==null)rm.rep=id;else if(rm.dis.length<2)rm.dis.push(id);return render()}
   sel=sel===id?null:id;return render()}
- if(a==='rhold'){rm={step:'cards',i:+b.dataset.i,rep:null,dis:[]};return render()}
+ if(a==='tgt'){tgtSel={l:+b.dataset.l,i:+b.dataset.i};return render()}
+ if(a==='rhold'){rm={step:'cards',l:+b.dataset.l,i:+b.dataset.i,rep:null,dis:[]};return render()}
  if(a==='reset'){rm={step:'hold'};sel=null;return render()}
  if(a==='rcancel'){rm=null;return render()}
  if(a==='rest'){rest=[];sel=null;rm=null;return render()}
  if(a==='restcancel'){rest=null;return render()}
  if(a==='restdo'){const r=rest;rest=null;return act(doRest,r)}
- if(a==='rdo'){const r=rm;rm=null;return act(doReset,r.i,r.rep,r.dis)}
+ if(a==='rdo'){const r=rm;rm=null;return act(doReset,r.l,r.i,r.rep,r.dis)}
  const id=sel;
- if(a==='set')return act(doSet,id);
- if(a==='reach')return act(doReach);
- if(a==='move')return act(doMove,id);
- if(a==='dyno')return act(doDyno,id);
+ if(a==='set')return act(doSet,id,+b.dataset.l);
+ if(a==='reach')return act(doReach,+b.dataset.l,+b.dataset.i);
+ if(a==='move'){const ch=chosenHold();if(!ch)return;return act(doMove,id,ch.l,ch.i)}
+ if(a==='dyno')return act(doDyno,id,+b.dataset.l);
  if(a==='free')return act(doFree,id);
- if(a==='stop')return act(doStop);
+ if(a==='stop')return act(doHang);
+ if(a==='pass')return act(doPass);
  if(a==='giveup')return act(doGiveUp);
  if(a==='whip')return act(doWhip);
  if(a==='lower')return act(doLower);
