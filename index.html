@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Send It: Top Rope</title>
-<meta name="description" content="An online card game about rock climbing for 2 to 4 players, laid out like a tabletop with opponents seated around a central climbing tower. Everyone climbs one shared route drawn as a tower with color-coded hold shapes, setting holds face down and grabbing them with move cards while managing pump. Cards show whether each move fits the next hold. Friends join from their own phones and play together online.">
+<meta name="description" content="An online card game about rock climbing for 2 to 4 players, laid out like a tabletop with opponents seated around a central climbing tower. Everyone climbs one shared route drawn as a tower with color-coded hold shapes, setting holds face down and grabbing them with move cards while racing to the top. Cards show whether each move fits the next hold. Friends join from their own phones and play together online.">
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="./firebase-config.js"></script>
@@ -46,9 +46,6 @@ input{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:2p
 .pl.on{border-color:var(--acc)}
 .pl b{display:flex;align-items:center;gap:8px;font-size:15px}
 .pl .meta{font-size:12px;color:var(--mute);display:flex;gap:10px;flex-wrap:wrap}
-.pump{display:grid;grid-template-columns:repeat(10,1fr);gap:2px}
-.pump i{height:7px;border-radius:2px;background:var(--line)}
-.pump i.f{background:#E9A23B}.pump i.h{background:#E11D48}
 .table{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:16px;align-items:start}
 
 .wall{background-color:#23272B;background-image:radial-gradient(#3A3F45 1.4px,transparent 1.6px);background-size:22px 22px;border-radius:16px;padding:14px 12px;display:grid;gap:5px;color:var(--chalk)}
@@ -158,20 +155,20 @@ const COL={Jug:'#2E7D4F',Crimp:'#C2410C',Sloper:'#1D4ED8',Pinch:'#7C3AED',Pocket
 const PC=['#0284C7','#EA580C','#4D7C0F','#DB2777'];
 const M={
  'Crimp Grip':{w:['Crimp','Pocket']},'Open Hand':{w:['Sloper','Jug']},'Pinch Squeeze':{w:['Pinch','Sidepull']},
- 'Drop Knee':{w:['Sidepull','Crimp'],pump:-1},'Gaston':{w:['Sidepull','Pinch']},'Lock Off':{w:['Crimp','Undercling']},
- 'Heel Hook':{w:['Sloper','Undercling'],pump:-1},'Toe Hook':{w:['Undercling','Pinch'],pump:-1},'Flag':{w:['Pocket','Sloper']},
- 'Mono':{w:['Pocket']},'Deadpoint':{w:'any',dp:1},'Campus':{w:['Crimp','Pinch','Pocket'],pump:1},
- 'Dyno':{k:'dyno'},'Shake Out':{k:'free',rest:3},'Chalk Up':{k:'free',rest:1,draw:1}
+ 'Drop Knee':{w:['Sidepull','Crimp']},'Gaston':{w:['Sidepull','Pinch']},'Lock Off':{w:['Crimp','Undercling']},
+ 'Heel Hook':{w:['Sloper','Undercling']},'Toe Hook':{w:['Undercling','Pinch']},'Flag':{w:['Pocket','Sloper']},
+ 'Mono':{w:['Pocket']},'Deadpoint':{w:'any',dp:1},'Campus':{w:['Crimp','Pinch','Pocket']},
+ 'Dyno':{k:'dyno'},'Chalk Up':{k:'free',draw:1}
 };
-const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2],['Jug',1,'Flag',2],['Jug',1,'Chalk Up',0],['Jug',1,'Shake Out',0],
+const RAW=[['Jug',1,'Deadpoint',2],['Jug',1,'Deadpoint',2],['Jug',1,'Toe Hook',2],['Jug',1,'Flag',2],['Jug',1,'Chalk Up',0],
 ['Crimp',1,'Crimp Grip',2],['Crimp',2,'Pinch Squeeze',2],['Crimp',2,'Heel Hook',3],['Crimp',3,'Gaston',3],['Crimp',3,'Open Hand',3],['Crimp',4,'Mono',4],['Crimp',4,'Dyno',0],
 ['Sloper',2,'Crimp Grip',2],['Sloper',2,'Drop Knee',3],['Sloper',3,'Lock Off',3],['Sloper',3,'Pinch Squeeze',3],['Sloper',4,'Campus',4],['Sloper',4,'Lock Off',4],
 ['Pinch',1,'Deadpoint',2],['Pinch',2,'Flag',2],['Pinch',2,'Drop Knee',3],['Pinch',3,'Heel Hook',3],['Pinch',3,'Crimp Grip',3],['Pinch',4,'Open Hand',4],
 ['Pocket',2,'Open Hand',2],['Pocket',3,'Lock Off',3],['Pocket',3,'Flag',3],['Pocket',4,'Heel Hook',4],['Pocket',4,'Gaston',4],
-['Sidepull',1,'Deadpoint',2],['Sidepull',2,'Toe Hook',2],['Sidepull',2,'Crimp Grip',3],['Sidepull',3,'Pinch Squeeze',3],['Sidepull',3,'Shake Out',0],
+['Sidepull',1,'Deadpoint',2],['Sidepull',2,'Toe Hook',2],['Sidepull',2,'Crimp Grip',3],['Sidepull',3,'Pinch Squeeze',3],
 ['Undercling',1,'Chalk Up',0],['Undercling',2,'Drop Knee',3],['Undercling',3,'Campus',4],['Undercling',3,'Mono',4],['Undercling',4,'Dyno',0]];
 const CARDS=RAW.map(([t,d,m,p],i)=>({n:i+1,t,d,m,p}));
-const card=id=>CARDS[id%40];
+const card=id=>CARDS[id%CARDS.length];
 
 
 let tgtSel=null,rest=null,G=null,mode=null,db=null,roomRef=null,room='',myId=null,usr=null,sel=null,rm=null,seen='',online='wait',flashT=null,unsub=null;
@@ -185,7 +182,7 @@ const initials=s=>String(s||'?').trim().split(/\s+/).map(w=>w[0]).join('').slice
 function flash(t){clearTimeout(flashT);let f=document.querySelector('.flash');if(!f){f=document.createElement('div');f.className='flash';document.body.append(f)}f.textContent=t;flashT=setTimeout(()=>f.remove(),3200)}
 function lg(S,t){S.log=[t,...(S.log||[])].slice(0,40)}
 
-const MAXH=7,DECK=80,LN='ABC';
+const MAXH=7,DECK=CARDS.length*2,LN='ABC';
 const BASICS={acts:2,cycle:true,crux:true,basic:true};
 const HEIGHTS={1:10,2:8,3:7};
 const basic=()=>true;
@@ -544,7 +541,7 @@ function lobbyView(){
  app.innerHTML=`<div class="start"><div class="box"><h2>Room ${esc(room)}</h2><p>2 to 4 climbers. Send friends the link or the code. Everyone takes a seat on their own phone, and anyone seated can start.</p><div class="row"><input readonly id="link" aria-label="Room link" value="${esc(roomLink())}"><button data-act="copy">Copy link</button></div>
  <div style="display:grid;gap:8px">${G.players.map((p,j)=>`<div class="lseat"><span class="dot" style="background:${PC[j]}"></span>${esc(p.name)}${p.id===myId?' (you)':''}</div>`).join('')||'<p class="note">No one is seated yet.</p>'}</div>
  ${seated?`<button class="alt" data-act="leave">Leave seat</button>`:full?'<p class="note">The table is full.</p>':`<div class="row"><input id="nick" placeholder="Your climber name" maxlength="20" aria-label="Your climber name" value="${esc(nick)}"><button data-act="join">Take a seat</button></div>`}
- <p class="note">Rules: one route per player, minus one (2 players: 1 tower, 3 players: 2 routes, 4 players: 3 routes). 2 actions per turn: set, climb, swap cards, or reset. Dice and falls, no pump. First to the top wins, or the highest climber when the deck runs out a second time.</p>
+ <p class="note">Rules: one route per player, minus one (2 players: 1 tower, 3 players: 2 routes, 4 players: 3 routes). 2 actions per turn: set, climb, swap cards, or reset. Dice and falls. First to the top wins, or the highest climber when the deck runs out a second time.</p>
  <button class="go" data-act="begin" ${seated&&G.players.length>=2?'':'disabled'}>Start the climb</button></div></div>`;
  ovl.innerHTML='';
 }
